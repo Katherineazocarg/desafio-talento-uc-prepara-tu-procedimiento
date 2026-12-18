@@ -20,20 +20,6 @@ Por eso la historia que puse al centro es: *"Como paciente, quiero ver ahora mis
 8. **El acompañante desde el primer momento**: al entrar se explica que debe venir con un adulto y se piden nombre, parentesco y teléfono.
 9. **Sin conexión** después de la primera carga, porque en la sala de espera o en el traslado puede no haber señal.
 
-## 3. Qué quité para que encuentre su siguiente paso más rápido
-
-*(Pregunta de defensa del Build Day)*
-
-Más que sacar cosas, escogí que cada paso esté en una pantalla, dándole la información relevante que necesita el usuario, con una letra que pueda leer sin problemas. Pensé en que a una persona mayor le puede costar seguir varias cosas a la vez en una pantalla chica de celular; si ve solo lo que tiene que hacer ahora, con su día y su hora, sabe qué hacer sin perderse. *[Revisar: agregar algo que yo haya visto en personas mayores, si corresponde.]*
-
-Partí de una app mía, **Primer Paso**, un gestor de tareas con subtareas, fechas, barra de avance, pomodoro, mascota y puntos. Reutilicé la idea de "pasos que se marcan" y el avance. Quité:
-
-- El tema oscuro con colores neón: no cumple el contraste que necesita una persona con baja visión.
-- La mascota, los puntos y el pomodoro: distraen y no ayudan a llegar a la cirugía.
-- La lista larga como pantalla de inicio: el inicio muestra **solo el siguiente paso**. La lista completa queda en "Todo mi plan".
-- El orden de la pantalla: el siguiente paso y el avance quedaron arriba de todo (R2); los avisos y los datos de la cirugía van después.
-- Los botones de demostración, que juntos ocupaban espacio: quedaron en un solo panel cerrado "Modo demostración".
-
 ## 4. Decisiones de diseño
 
 | Decisión | Por qué |
