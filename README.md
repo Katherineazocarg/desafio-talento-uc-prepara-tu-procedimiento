@@ -1,7 +1,5 @@
 # Mi Guía de Preparación
 
-> **BORRADOR.** Lo armó la IA a partir de mis decisiones. Lo reviso y lo reescribo con mis palabras antes de entregar. Lo que dice *[pendiente]* todavía no está hecho.
-
 Problema 4 de UC CHRISTUS Talento: "Prepara tu procedimiento: la guía del paciente y su familia".
 
 ## 1. El problema que prioricé
