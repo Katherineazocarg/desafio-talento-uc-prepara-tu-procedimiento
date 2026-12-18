@@ -1,0 +1,9 @@
+{
+  "name": "Mi Guía de Preparación",
+  "short_name": "Mi preparación",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#5c2482",
+  "lang": "es"
+}

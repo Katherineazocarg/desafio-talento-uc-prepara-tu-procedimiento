@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mi Guía de Preparación · Demostración</title>
+  <meta name="theme-color" content="#5c2482">
+  <link rel="stylesheet" href="estilos.css">
+  <style>
+    .portada-opciones { display: grid; gap: 1rem; margin: 1.5rem 0; }
+    .portada-opciones .boton { display: block; font-size: 1.25rem; padding: 1rem; }
+    .portada-opciones p { margin: .4rem 0 0; }
+  </style>
+</head>
+<body>
+  <!-- Decisión 95: portada SOLO para la demostración (jurado). La app real mantiene entradas separadas:
+       el paciente entra por index.html y no ve el enlace a enfermería; enfermería entra por enfermeria.html. -->
+  <header class="cabecera">
+    <p class="marca">Mi Guía de Preparación</p>
+  </header>
+  <main id="contenido">
+    <h1>Demostración</h1>
+    <p>Prototipo con datos ficticios del desafío. Elija cómo quiere entrar:</p>
+    <div class="portada-opciones">
+      <div>
+        <a class="boton" href="index.html">Soy paciente</a>
+        <p>Para probar, escriba el número <strong>061</strong> (también sirven 062 o 064).</p>
+      </div>
+      <div>
+        <a class="boton secundario" href="index.html?ahora=2027-01-11T09:00#enfermera">Soy profesional de la salud</a>
+        <p>Abre la pantalla de enfermería con la hora simulada del 11 de enero de 2027 a las 09:00, la del criterio CA7.</p>
+      </div>
+    </div>
+    <p class="nota-suave">Esta portada existe solo para la demostración. En la versión real, el paciente y enfermería entran por direcciones separadas, y el paciente no ve la entrada de enfermería.</p>
+  </main>
+  <footer class="pie">
+    <p>Datos e instrucciones de ejemplo. No son indicaciones médicas reales.</p>
+  </footer>
+  <script>
+    // La demostración parte desde el inicio, sin datos de pruebas anteriores (decisión 99). Se borra solo la primera vez
+    // que se abre la portada en esta pestaña: al volver a la portada se conserva lo hecho, para que lo que pide el paciente
+    // (por ejemplo, ayuda) aparezca después en enfermería (decisión 103).
+    try {
+      if (!sessionStorage.getItem("demo-iniciada")) {
+        sessionStorage.setItem("demo-iniciada", "1");
+        localStorage.clear();
+      }
+    } catch (e) {}
+  </script>
+</body>
+</html>

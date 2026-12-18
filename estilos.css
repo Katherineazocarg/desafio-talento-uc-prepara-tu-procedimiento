@@ -1,0 +1,361 @@
+/* Diseño pensado primero para celular (360 px) y adultos mayores.
+   Unidades rem: si la persona agranda el texto al 200 %, todo crece sin cortarse (R5). */
+:root {
+  --texto: #1a1a1a;          /* sobre blanco: contraste 17:1 */
+  --fondo: #ffffff;
+  --suave: #f2f5f8;
+  --principal: #5c2482;      /* morado, inspirado en la plataforma del desafío; sobre blanco: contraste alto */
+  --hecho: #1d6b2f;          /* verde oscuro, siempre acompañado de texto "Hecho" */
+  --alerta: #8a1c1c;
+  --alerta-fondo: #fdecec;
+  --cambio-fondo: #fff4d6;
+  --foco: #ffbf47;
+}
+* { box-sizing: border-box; }
+html { font-size: 112.5%; }   /* 18 px base */
+body {
+  margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5; color: var(--texto); background: var(--fondo);
+  overflow-wrap: break-word; hyphens: manual;
+}
+main, .cabecera, .pie { max-width: 40rem; margin: 0 auto; padding: 1rem .75rem; }
+h1 { font-size: 1.45rem; line-height: 1.25; margin: .5rem 0 1rem; }
+h2 { font-size: 1.3rem; margin: 1.5rem 0 .5rem; }
+a { color: var(--principal); }
+
+/* Foco muy visible para quien usa teclado (CA5) */
+:focus-visible { outline: 4px solid var(--texto); outline-offset: 2px; box-shadow: 0 0 0 8px var(--foco); }
+main:focus, h1:focus { outline: none; }
+
+.saltar { position: absolute; left: -999px; }
+.saltar:focus { left: 1rem; top: 1rem; background: var(--fondo); padding: .5rem; z-index: 10; }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.cabecera { border-bottom: 2px solid var(--suave); }
+.marca { font-weight: 700; margin: 0; color: var(--principal); }
+nav ul { list-style: none; padding: 0; margin: .5rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+nav a { display: inline-block; padding: .5rem 0; min-height: 44px; }
+nav a[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
+
+/* Botones grandes, fáciles de tocar (mínimo 48 px de alto) */
+button, .boton {
+  font: inherit; font-weight: 700; min-height: 3rem; padding: .6rem 1.2rem;
+  border-radius: .5rem; border: 2px solid var(--principal); cursor: pointer;
+  background: var(--principal); color: #fff; text-decoration: none; display: inline-block; text-align: center;
+}
+button.secundario, .boton.secundario { background: var(--fondo); color: var(--principal); }
+.ancho { width: 100%; }
+.botones { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
+
+label { display: block; font-weight: 700; margin-bottom: .25rem; }
+input[type="text"], input[type="datetime-local"] {
+  font: inherit; width: 100%; padding: .6rem; border: 2px solid var(--texto); border-radius: .4rem;
+}
+.ayuda { color: #444; margin: .25rem 0 1rem; }
+.error { color: var(--alerta); font-weight: 700; }
+
+/* Tarjeta del siguiente paso (R2) */
+.tarjeta { background: var(--suave); border-radius: .75rem; padding: .75rem; margin: 1rem 0; border: 2px solid #d5dde5; }
+.tarjeta.principal { border: 3px solid var(--principal); background: #f5eefa; }
+.cuando { font-size: 1.3rem; font-weight: 700; margin: .25rem 0; }
+.etiqueta { display: inline-block; font-size: .85rem; font-weight: 700; padding: .1rem .5rem;
+  border: 2px solid currentColor; border-radius: 1rem; }
+.critico { color: var(--principal); }
+.cirugia { font-size: 1.15rem; }
+
+progress { width: 100%; height: 1.25rem; accent-color: var(--principal); }
+
+/* Lista del plan */
+.pasos { list-style: none; padding: 0; margin: 0; }
+.paso { border: 2px solid #d5dde5; border-radius: .6rem; padding: .75rem; margin: .75rem 0; }
+.paso.hecho { background: #eef7f0; border-color: var(--hecho); }
+.paso .marcar { display: flex; gap: .75rem; align-items: flex-start; font-weight: 400; cursor: pointer; }
+.paso input[type="checkbox"] { width: 2rem; height: 2rem; flex: none; margin: .1rem 0 0; accent-color: var(--hecho); }
+.paso .titulo { font-weight: 700; display: block; }
+.paso .marcar > span { min-width: 0; }
+.estado-hecho { color: var(--hecho); font-weight: 700; }
+.dia { border-bottom: 2px solid var(--texto); padding-bottom: .25rem; }
+
+/* Cambios de fecha (R3): no dependen solo del color, dicen "Antes" y "Ahora" */
+.cambio { background: var(--cambio-fondo); border-color: #a86b00; }
+del { color: #555; }
+ins { text-decoration: none; font-weight: 700; }
+
+.recordatorio { background: var(--cambio-fondo); border-left: 6px solid #a86b00; padding: .75rem .6rem; margin: 1rem 0; }
+.alerta { background: var(--alerta-fondo); border-left: 6px solid var(--alerta); padding: .75rem .6rem; margin: 1rem 0; }
+
+.demo { margin-top: 2rem; border: 2px dashed #888; border-radius: .5rem; padding: .5rem; }
+.demo summary { cursor: pointer; font-weight: 700; min-height: 44px; padding: .5rem 0; }
+
+.pie { color: #444; font-size: .9rem; border-top: 2px solid var(--suave); margin-top: 2rem; }
+
+/* En pantallas grandes (escritorio) solo damos más aire */
+@media (min-width: 48rem) {
+  html { font-size: 118.75%; }
+  main { padding: 2rem 1rem; }
+}
+
+/* Impresión: el acompañante puede imprimir el plan */
+@media print {
+  .cabecera nav, .botones, .demo, .pie, .saltar { display: none; }
+}
+
+/* Pedir ayuda */
+.ayuda-caja { border: 3px solid var(--alerta); border-radius: .75rem; padding: .75rem; margin: 1rem 0; }
+.boton.ayuda-btn { background: var(--alerta); border-color: var(--alerta); }
+.confirmado { background: #eef7f0; border-left: 6px solid var(--hecho); padding: .75rem .6rem; }
+.aviso-critico { color: var(--principal); font-weight: 700; }
+.acompana { background: var(--suave); border-radius: .5rem; padding: .75rem; margin: 1rem 0 .5rem; }
+
+/* Aplauso al marcar un paso: aparece suave una sola vez, sin parpadeos */
+.aplauso { background: #eef7f0; border: 2px solid var(--hecho); border-radius: .75rem;
+  padding: .75rem; margin: 0 0 1rem; color: #14501f; animation: aparecer .6s ease-out; }
+.aplauso-manos { display: inline-block; font-size: 1.6rem; animation: aplaudir .5s ease-in-out 2; }
+@keyframes aparecer { from { opacity: 0; transform: translateY(-.5rem); } to { opacity: 1; transform: none; } }
+@keyframes aplaudir { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25) rotate(-8deg); } }
+/* Si la persona pidió menos movimiento en su teléfono, no hay animación */
+@media (prefers-reduced-motion: reduce) { .aplauso, .aplauso-manos { animation: none; } }
+.logo { margin: 0 0 .5rem; }
+.logo img { max-width: 100%; height: auto; display: block; }
+.logo span { display: block; font-size: .8rem; color: #444; margin-top: .25rem; }
+.como { margin: .5rem 0; }
+.como summary { cursor: pointer; font-weight: 700; color: var(--principal); min-height: 44px; padding: .5rem 0; }
+.nota { background: var(--fondo); border: 2px dashed var(--principal); border-radius: .4rem; padding: .5rem; }
+input[type="tel"], textarea { font: inherit; width: 100%; padding: .6rem; border: 2px solid var(--texto); border-radius: .4rem; }
+#form-acompanante input { margin-bottom: 1rem; }
+fieldset { min-width: 0; border: 2px solid #d5dde5; border-radius: .5rem; padding: .5rem .75rem; margin: 0 0 1rem; }
+legend { font-weight: 700; padding: 0 .25rem; }
+.opcion { display: flex; gap: .75rem; align-items: center; font-weight: 400; min-height: 48px; cursor: pointer; }
+.opcion input { width: 1.6rem; height: 1.6rem; accent-color: var(--principal); }
+.icono { font-size: 1.5em; line-height: 1; vertical-align: -0.15em; }
+.titulo-paso { font-size: 1.1rem; }
+.por-que { border-left: 4px solid var(--principal); padding-left: .6rem; }
+.opcion > span { min-width: 0; }
+.cirugia-top { font-size: 1.15rem; margin: -.5rem 0 1rem; }
+button, .boton { max-width: 100%; white-space: normal; }
+h3 { font-size: 1.15rem; margin: 1rem 0 .5rem; }
+.datos { margin: .5rem 0; }
+.datos dt { font-weight: 700; margin-top: .5rem; }
+.datos dd { margin: 0; }
+.sin-corte{white-space:nowrap}
+/* Agenda de enfermería por día y hora */
+h3.dia { margin-top: 2rem; padding-bottom: .3rem; border-bottom: 3px solid var(--principal); }
+.agenda .hora { font-size: 1.25em; }
+.resumen-ayuda li { margin-bottom: .6rem; }
+.agenda > li:focus { outline: 4px solid var(--principal); outline-offset: 2px; box-shadow: 0 0 0 7px #ffbf47; }
+/* Enfermería: pensada para computador, se adapta a celular */
+body.vista-enfermera main, body.vista-enfermera .cabecera, body.vista-enfermera .pie { max-width: 90rem; }
+.agenda { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1rem; align-items: start; }
+.agenda > li { margin: 0; }
+@media (min-width: 64em) {
+  body.vista-enfermera main { padding-left: 1.5rem; padding-right: 1.5rem; }
+  .enf-columnas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); gap: 2rem; align-items: start; }
+  .enf-resumen { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding-right: .5rem; }
+  .enf-resumen h2:first-of-type { margin-top: 0; }
+}
+/* Agenda de hoy en enfermería: llegada a admisión */
+.hoy { border: 3px solid var(--principal); border-radius: .8rem; padding: .75rem 1rem 1rem; margin: 1.5rem 0; }
+.hoy h2 { margin-top: .25rem; }
+.lista-hoy { list-style: none; padding: 0; margin: 0; }
+.lista-hoy > li { border-bottom: 1px solid #d5dde5; padding: .5rem 0; }
+.lista-hoy p { margin: .2rem 0; }
+.alerta.llegada button { margin-left: .5rem; }
+@media (min-width: 64em) { .hoy-columnas { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 2rem; } }
+/* Pestañas de enfermería */
+.pestanas { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.5rem 0 0; border-bottom: 3px solid var(--principal); }
+.pestanas [role="tab"] { background: #fff; color: var(--principal); border: 2px solid var(--principal); border-bottom: 0;
+  border-radius: .6rem .6rem 0 0; padding: .6rem 1rem; font-weight: 700; margin: 0; }
+.pestanas [role="tab"][aria-selected="true"] { background: var(--principal); color: #fff; }
+.campana { display: inline-block; background: #ffbf47; color: #1d1d1f; border-radius: 1rem; padding: 0 .5rem; margin-left: .3rem; }
+.panel-pestana { padding-top: 1rem; }
+.panel-pestana:focus { outline: none; }
+.panel-pestana:focus-visible { outline: 4px solid var(--principal); outline-offset: 4px; }
+.hoy { border: 0; padding: 0; margin: 0; }
+.contador { display: inline-block; background: #fff; color: var(--principal); border: 2px solid currentColor; border-radius: 1rem; padding: 0 .45rem; margin-left: .3rem; }
+[aria-selected="true"] .contador { background: #fff; }
+.reloj { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; background: #f3eef7; border: 2px solid var(--principal); border-radius: .6rem; padding: .4rem .9rem; }
+.reloj strong { font-size: 1.8rem; color: var(--principal); }
+.reloj-etiqueta { font-weight: 700; }
+/* Enfermería en computador: más compacta para ver más pacientes a la vez (con zoom del navegador sigue creciendo) */
+@media (min-width: 64em) {
+  html.vista-enfermera { font-size: 93.75%; }
+  .vista-enfermera main { padding-top: 1rem; }
+  .vista-enfermera h1 { font-size: 1.5rem; margin: .25rem 0 .5rem; }
+  .vista-enfermera h2 { font-size: 1.25rem; }
+  .vista-enfermera h3 { font-size: 1.05rem; }
+  .vista-enfermera .reloj { padding: .25rem .75rem; }
+  .vista-enfermera .reloj strong { font-size: 1.5rem; }
+  .vista-enfermera .alerta { padding: .5rem .9rem; margin: .5rem 0; }
+  .vista-enfermera .alerta p { margin: .25rem 0; }
+  .vista-enfermera .pestanas { margin-top: .75rem; }
+  .vista-enfermera .pestanas [role="tab"] { padding: .4rem .8rem; }
+  .vista-enfermera .agenda { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+  .vista-enfermera .paso { padding: .6rem; }
+  .vista-enfermera .paso p { margin: .3rem 0; }
+  .vista-enfermera .paso ul { margin: .25rem 0; padding-left: 1.2rem; }
+  .vista-enfermera button, .vista-enfermera .boton { padding: .45rem .8rem; }
+  .vista-enfermera .lista-hoy > li { padding: .35rem 0; }
+  .vista-enfermera h3.dia { margin-top: 1.25rem; }
+}
+/* A. Encabezado compacto para que el siguiente paso se vea sin bajar */
+.cabecera { padding-top: .5rem; padding-bottom: .5rem; }
+.logo { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; margin: 0 0 .25rem; }
+.logo img { height: 1.6rem; width: auto; max-width: 100%; }
+.logo span { margin-top: 0; font-size: .75rem; }
+nav ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .4rem; margin-top: .4rem; }
+nav a { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; padding: .3rem .5rem;
+  border: 2px solid var(--principal); border-radius: .5rem; text-decoration: none; font-weight: 700; line-height: 1.2; }
+nav a[aria-current="page"] { background: var(--principal); color: #fff; }
+.titulo-paso .etiqueta { vertical-align: middle; }
+.tarjeta.principal h2 { margin-top: 0; }
+.recordatorio-corto { display: inline-block; background: #fff4d6; border: 2px solid #b26b00; border-radius: .5rem; padding: .1rem .5rem; margin: 0 0 .5rem; }
+.tarjeta.principal .cuando { margin: .25rem 0 .5rem; }
+main > h1:first-child { margin-top: 0; }
+.logo span { font-size: .7rem; }
+.marca { font-size: 1rem; }
+nav a { min-height: 44px; padding: .2rem .4rem; }
+/* B. Controles más grandes para dedos con poca precisión (44 px o más) y etiquetas legibles */
+.paso input[type="checkbox"] { width: 2.5rem; height: 2.5rem; }
+.opcion { min-height: 3rem; padding: .25rem .5rem; border: 2px solid #d5dde5; border-radius: .5rem; margin: .4rem 0; }
+.opcion input { width: 2.5rem; height: 2.5rem; flex: none; }
+.etiqueta { font-size: 1rem; }
+/* G. Aviso único */
+.aviso-unico ul { margin: .25rem 0; padding-left: 1.2rem; }
+.aviso-unico li { margin: .3rem 0; }
+.aviso-unico li button { margin-left: .4rem; }
+/* E. Buscador de enfermería */
+.buscar { margin: .75rem 0 0; max-width: 32rem; }
+.buscar-fila { display: flex; flex-wrap: wrap; gap: .5rem; }
+.buscar-fila input { flex: 1 1 12rem; min-width: 0; }
+.buscar p.ayuda { margin: .1rem 0 .3rem; }
+/* D. Botón escuchar */
+#escuchar { margin-top: .5rem; }
+
+/* "¿Va atrasado o atrasada?": botones grandes, uno bajo otro en celular */
+.atraso { margin-top: 1rem; padding-top: .75rem; border-top: 2px solid #d6cfe3; }
+.atraso h3 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.botones-atraso { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .5rem; }
+.botones-atraso button { min-height: 44px; width: 100%; }
+.botones-atraso button[aria-pressed="true"] { outline: 3px solid currentColor; font-weight: 700; }
+
+/* Teléfonos del paciente y acompañante dentro del aviso */
+.contacto { display: block; margin: .35rem 0; }
+.contacto-linea { display: block; }
+.contacto a { font-weight: 700; }
+
+/* Prioridad alta: medicamento sin suspender */
+.prioridad-titulo { color: #8a1c1c; }
+.resumen-ayuda.prioridad li { border-left: 6px solid #a51d1d; padding-left: .6rem; margin-bottom: .75rem; }
+
+/* Aviso compacto y "No pude contactar" */
+.aviso-unico ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+.aviso-unico li { margin-bottom: .35rem; }
+.aviso-unico button.chico { min-height: 44px; padding: .2rem .7rem; margin-left: .25rem; }
+.sin-contacto { color: #8a1c1c; }
+.nota-suave { color: #595959; font-size: .95em; }
+
+/* Reprogramar (enfermería) */
+.reprogramar form label { display: block; margin-top: .5rem; }
+.reprogramar input[type="datetime-local"] { max-width: 100%; min-height: 44px; }
+
+/* Verificación de preparación: pasos clave sin marcar */
+ul.clave { list-style: none; padding-left: 0; margin: .25rem 0 .5rem; }
+ul.clave li { margin-bottom: .3rem; }
+.form-ac-enf label { display: block; margin-top: .4rem; }
+.form-consulta fieldset { border: 1px solid #c9c2d6; border-radius: .5rem; padding: .5rem .75rem; margin: .5rem 0; }
+.form-consulta legend { font-weight: 700; padding: 0 .25rem; }
+.form-consulta label { display: block; margin-top: .4rem; }
+
+/* Decisión 72: el siguiente paso cabe en una pantalla de celular (título, qué hacer y "Ya lo hice") */
+h1 { margin-bottom: .5rem; }
+.tarjeta.principal h2 { margin: 0 0 .15rem; }
+.tarjeta.principal .cuando { font-size: 1.15rem; margin: 0 0 .35rem; }
+.tarjeta.principal .titulo-paso { margin: .5rem 0 .35rem; }
+.tarjeta.principal .texto-paso { margin: 0 0 .75rem; }
+.tarjeta.principal .recordatorio-corto { margin: 0 0 .25rem; }
+
+/* Decisión 78: encabezado y menú más compactos; los botones siguen de 44 px (tamaño mínimo recomendado para tocar) */
+.cabecera { padding-top: .35rem; padding-bottom: .35rem; }
+.logo { margin-bottom: .1rem; }
+.marca { line-height: 1.2; }
+nav ul { gap: .3rem; margin-top: .3rem; }
+nav a { min-height: 44px; padding: .1rem .3rem; font-size: .95rem; border-radius: .4rem; }
+.madrugada { margin: 0 0 .75rem; padding: .3rem .6rem; border-left: 4px solid var(--principal); background: #fff; }
+/* Decisión 80: "+56 9" fijo delante del teléfono */
+.tel-grupo { display: flex; align-items: stretch; max-width: 100%; }
+.tel-grupo .prefijo { display: flex; align-items: center; padding: 0 .6rem; border: 2px solid #555; border-right: 0; border-radius: .5rem 0 0 .5rem; background: #f1f1f4; font-weight: 700; white-space: nowrap; }
+.tel-grupo input { flex: 1 1 auto; min-width: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.tel-grupo .prefijo { border-color: var(--texto); border-radius: .4rem 0 0 .4rem; }
+.tel-grupo { margin-bottom: 1rem; }
+.tel-grupo input, #form-acompanante .tel-grupo input { margin-bottom: 0; }
+/* Decisión 81: "¿Dónde es mi intervención?" se abre en el mismo lugar */
+details.donde { margin: 1rem 0 1.25rem; }
+details.donde > summary { list-style: none; display: inline-flex; align-items: center; gap: .5rem; min-height: 3rem; padding: .6rem 1.2rem;
+  border: 2px solid var(--principal); border-radius: .5rem; background: var(--fondo); color: var(--principal); font-weight: 700; cursor: pointer; }
+details.donde > summary::-webkit-details-marker { display: none; }
+details.donde > summary::after { content: "▼"; font-size: .8em; }
+details.donde[open] > summary::after { content: "▲"; }
+details.donde > summary:focus-visible { outline: 4px solid var(--principal); outline-offset: 2px; box-shadow: 0 0 0 7px #ffbf47; }
+.donde-detalle { margin-top: .5rem; padding: .6rem .9rem; border-left: 4px solid var(--principal); background: #fff; }
+.donde-detalle p { margin: 0; }
+details.donde > summary { display: flex; width: fit-content; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.donde-detalle { overflow-wrap: anywhere; }
+/* Decisión 82: datos de contacto en dos grupos */
+fieldset.grupo-datos { border: 2px solid #d5dde5; border-radius: .5rem; padding: .5rem .9rem .25rem; margin: 0 0 1rem; min-width: 0; }
+fieldset.grupo-datos legend { font-weight: 700; font-size: 1.05rem; padding: 0 .3rem; }
+#form-acompanante input[type="text"] { margin-bottom: 1rem; }
+#ac-estado:empty { display: none; }
+/* Decisión 85: atraso leve (amarillo) */
+.etiqueta.leve { background: #fff4d6; color: #5a3600; border-color: #b26b00; }
+/* Decisión 86: confirmar por teléfono que suspendió el medicamento */
+.form-conf-med fieldset { min-width: 0; border: 0; padding: 0; margin: 0 0 .5rem; }
+.form-conf-med input[type="datetime-local"] { max-width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; }
+.form-conf-med .opcion span { overflow-wrap: anywhere; }
+/* Decisión 87: lo que marcó enfermería, visible para el paciente */
+.por-enfermeria { font-weight: 700; color: var(--hecho, #1d6b35); }
+.enf-actualizo ul { margin: .25rem 0 .5rem; padding-left: 1.2rem; }
+
+/* Decisión 88: elegir celular o teléfono fijo */
+fieldset.telefono { border: 0; padding: 0; margin: 0 0 .25rem; min-width: 0; }
+fieldset.telefono > legend { font-weight: 700; padding: 0; margin-bottom: .25rem; }
+.tel-tipo { display: flex; flex-wrap: wrap; gap: 0 .6rem; margin-bottom: .4rem; }
+.tel-tipo .opcion { margin: .2rem 0; min-height: 44px; }
+.tel-tipo .opcion input { width: 1.6rem; height: 1.6rem; }
+.tel-tipo .opcion span { overflow-wrap: anywhere; }
+
+/* Decisión 89: etiqueta gris, no urgente ("Solo falta llegar al centro") */
+.etiqueta.suave { background: #f1f1f4; color: #333; border-color: #767676; font-weight: 600; }
+
+/* Decisión 92: recorrido del medicamento */
+.alerta-suave { background: #fff4f2; border-left: 6px solid #b3261e; padding: .6rem .6rem; }
+.med-resultado p { margin: .5rem 0; }
+.form-med fieldset { min-width: 0; border: 0; padding: 0; margin: 0 0 .5rem; }
+.form-med legend { font-weight: 700; padding: 0; }
+.form-med .opcion span { overflow-wrap: anywhere; }
+.form-med input[type="datetime-local"] { max-width: 100%; }
+/* Decisión 93: consultar con el médico, plegable */
+details.consulta > summary { font-weight: 700; }
+
+/* Tarjeta del siguiente paso más compacta (pedido de Kathy, 18-12): "Ya lo hice" y "Escuchar" en una fila */
+.tarjeta.principal { padding: .6rem .75rem; }
+.tarjeta.principal h2 { font-size: 1.15rem; margin: 0 0 .1rem; }
+.sig-botones { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sig-botones [data-hecho] { flex: 3 1 9rem; width: auto; }
+.sig-botones #escuchar { flex: 1 1 7rem; margin: 0; padding: .6rem .5rem; }
+.tarjeta.principal .cuando { font-size: 1.1rem; margin: 0 0 .25rem; }
+.tarjeta.principal .titulo-paso { margin: .35rem 0 .25rem; }
+.tarjeta.principal .texto-paso { margin: 0 0 .6rem; }
+.sig-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .5rem; margin: 0 0 .15rem; }
+.tarjeta.principal .sig-cabeza h2 { margin: 0; }
+.sig-cabeza .etiqueta { font-size: .9rem; }
+.sig-botones [data-hecho] { flex: 1 1 8rem; }
+.sig-botones #escuchar { flex: 0 1 auto; white-space: nowrap; padding: .6rem .8rem; }
+.tarjeta.principal .sig-cabeza h2 { font-size: 1.1rem; }
+.sig-cabeza .etiqueta { font-size: .85rem; padding: .05rem .45rem; margin: 0; }
+
+/* Enfermería: el título de la app es lo más grande y los títulos bajan en orden (pedido de Kathy, decisión 100) */
+body.vista-enfermera .marca { font-size: 1.5rem; }
+body.vista-enfermera h1 { font-size: 1.25rem; margin: .25rem 0 .5rem; }
+body.vista-enfermera h2 { font-size: 1.125rem; }
+body.vista-enfermera h3 { font-size: 1rem; }
+body.vista-enfermera .reloj strong { font-size: 1.25rem; }
