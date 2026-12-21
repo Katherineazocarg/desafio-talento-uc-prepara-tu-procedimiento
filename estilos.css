@@ -4,7 +4,8 @@
   --texto: #1a1a1a;          /* sobre blanco: contraste 17:1 */
   --fondo: #ffffff;
   --suave: #f2f5f8;
-  --principal: #5c2482;      /* morado, inspirado en la plataforma del desafío; sobre blanco: contraste alto */
+  --principal: #671e75;      /* morado institucional, tomado del logo de UC CHRISTUS; sobre blanco: 10,4:1 */
+  --azul: #307fe2;           /* azul institucional del logo; solo en elementos que no son texto (3,99:1, mínimo 3:1) */
   --hecho: #1d6b2f;          /* verde oscuro, siempre acompañado de texto "Hecho" */
   --alerta: #8a1c1c;
   --alerta-fondo: #fdecec;
@@ -48,7 +49,7 @@ button.secundario, .boton.secundario { background: var(--fondo); color: var(--pr
 .botones { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
 
 label { display: block; font-weight: 700; margin-bottom: .25rem; }
-input[type="text"], input[type="datetime-local"] {
+input[type="text"], input[type="password"], input[type="datetime-local"] {
   font: inherit; width: 100%; padding: .6rem; border: 2px solid var(--texto); border-radius: .4rem;
 }
 .ayuda { color: #444; margin: .25rem 0 1rem; }
@@ -63,7 +64,7 @@ input[type="text"], input[type="datetime-local"] {
 .critico { color: var(--principal); }
 .cirugia { font-size: 1.15rem; }
 
-progress { width: 100%; height: 1.25rem; accent-color: var(--principal); }
+progress { width: 100%; height: 1.25rem; accent-color: var(--azul); }
 
 /* Lista del plan */
 .pasos { list-style: none; padding: 0; margin: 0; }
@@ -268,6 +269,7 @@ ul.clave li { margin-bottom: .3rem; }
 
 /* Decisión 72: el siguiente paso cabe en una pantalla de celular (título, qué hacer y "Ya lo hice") */
 h1 { margin-bottom: .5rem; }
+.fecha-hoy { margin: -.25rem 0 .75rem; font-weight: 600; }
 .tarjeta.principal h2 { margin: 0 0 .15rem; }
 .tarjeta.principal .cuando { font-size: 1.15rem; margin: 0 0 .35rem; }
 .tarjeta.principal .titulo-paso { margin: .5rem 0 .35rem; }
@@ -359,3 +361,106 @@ body.vista-enfermera h1 { font-size: 1.25rem; margin: .25rem 0 .5rem; }
 body.vista-enfermera h2 { font-size: 1.125rem; }
 body.vista-enfermera h3 { font-size: 1rem; }
 body.vista-enfermera .reloj strong { font-size: 1.25rem; }
+
+/* Decisión 104: tarjeta de medicamento más fácil de leer */
+.med-titulo { margin: 0 0 .25rem; font-size: 1.05rem; }
+.med-datos { list-style: none; padding: 0; margin: 0 0 .5rem; }
+.med-datos li { margin: .15rem 0; }
+.med-datos .contacto { display: inline; }
+.med-datos .contacto-linea { display: inline; }
+.med-datos .contacto-linea + .contacto-linea::before { content: " · "; }
+.med-preguntas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 1.5rem; }
+.form-med .opcion { margin: .25rem 0; }
+.resumen-ayuda .med-datos li { border: 0; padding: 0; background: none; margin: .15rem 0; }
+.form-med input[type="datetime-local"] { width: 100%; max-width: 22rem; }
+
+/* Decisión 117 (Kathy): "Alto contraste" con FONDO OSCURO y LETRAS CLARAS (antes era negro sobre blanco, decisión 105).
+   Colores institucionales aclarados para leerse sobre negro (contraste medido con la fórmula de WCAG 2.1). */
+html.alto-contraste {
+  color-scheme: dark;        /* casillas, listas y barras del navegador también en oscuro */
+  --texto: #ffffff;          /* sobre negro: 21:1 */
+  --fondo: #000000;
+  --principal: #e6b3f2;      /* morado institucional aclarado: ver README */
+  --azul: #8cc2ff;           /* azul institucional aclarado */
+  --hecho: #8fe3a0;
+  --alerta: #ff9e9e;
+  --suave: #000000;
+  --alerta-fondo: #000000;
+  --cambio-fondo: #000000;
+}
+html.alto-contraste body { background: #000; color: #fff; }
+/* Fondos claros de tarjetas, avisos, etiquetas y campos: pasan a negro con borde blanco */
+html.alto-contraste :is(.tarjeta, .paso, .cambio, .recordatorio, .alerta, .confirmado, .acompana, .aplauso, .nota, .reloj,
+  .recordatorio-corto, .madrugada, .donde-detalle, .etiqueta, .alerta-suave, .contador, .opcion,
+  fieldset, .demo, .atraso, input, textarea, select) {
+  background: #000; color: #fff; border-color: #fff;
+}
+html.alto-contraste .tel-grupo .prefijo, html.alto-contraste .lista-hoy > li, html.alto-contraste .saltar:focus { background: #000; color: #fff; border-color: #fff; }
+html.alto-contraste .tarjeta.principal { border: 4px solid var(--principal); }
+html.alto-contraste :is(.ayuda, .pie, .nota-suave, .acompana, .logo span, del, .sesion-enf, .aplauso, .etiqueta.suave, .etiqueta.leve) { color: #fff; }
+html.alto-contraste :is(.error, .prioridad-titulo, .sin-contacto) { color: var(--alerta); }
+html.alto-contraste :is(.alerta, .alerta-suave) { border-left-color: var(--alerta); }
+html.alto-contraste .resumen-ayuda.prioridad li { border-left-color: var(--alerta); }
+html.alto-contraste :is(.recordatorio) { border-left-color: #ffd27a; }
+html.alto-contraste :is(.estado-hecho, .por-enfermeria) { color: var(--hecho); }
+html.alto-contraste .paso.hecho, html.alto-contraste .confirmado { border-color: var(--hecho); }
+html.alto-contraste a { color: var(--principal); text-decoration-thickness: 2px; }
+html.alto-contraste .etiqueta { border-width: 2px; border-color: currentColor; }
+html.alto-contraste .etiqueta.critico { color: var(--alerta); }
+/* Botones: fondo claro con letra negra; secundarios: fondo negro con borde y letra claros */
+html.alto-contraste :is(button, .boton) { background: var(--principal); border-color: var(--principal); color: #000; }
+html.alto-contraste :is(button.secundario, .boton.secundario) { background: #000; color: var(--principal); }
+html.alto-contraste .boton.ayuda-btn { background: var(--alerta); border-color: var(--alerta); color: #000; }
+html.alto-contraste .pestanas [role="tab"] { background: #000; color: var(--principal); border-color: var(--principal); }
+html.alto-contraste .pestanas [role="tab"][aria-selected="true"], html.alto-contraste nav a[aria-current="page"] { background: var(--principal); color: #000; }
+html.alto-contraste .campana { background: #ffbf47; color: #000; }
+/* El logo es de colores sobre transparente: va sobre una franja blanca para que se vea */
+html.alto-contraste .logo img { background: #fff; padding: .25rem .4rem; border-radius: .3rem; }
+#alto-contraste { min-height: 2.75rem; }
+/* Decisión 106: volver a la portada de la demostración */
+.volver-demo { margin: 0 0 .35rem; }
+.volver-demo .boton { min-height: 2.75rem; padding: .35rem .8rem; font-size: .95rem; }
+
+/* Decisión 107: ingreso simulado (clave del paciente y de enfermería) */
+input.pin { margin-bottom: 1rem; width: 9rem; max-width: 100%; font-size: 1.5rem; letter-spacing: .3em; text-align: center; }
+.mostrar-clave { margin: .75rem 0; }
+.sesion-enf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: 0 0 .75rem; color: #444; }
+.sesion-enf p { margin: 0; }
+.sesion-enf button { min-height: 44px; }
+#form-login-enf input { max-width: 22rem; margin-bottom: 1rem; }
+#menu a span[aria-hidden="true"] { margin-right: .35em; }
+/* Decisión 121: paso atrasado (pasó más de una hora sin marcar) */
+.recordatorio-corto.atrasado { background: var(--alerta-fondo); border-color: var(--alerta); color: var(--alerta); }
+.recordatorio-corto.atrasado strong { color: var(--alerta); }
+html.alto-contraste .recordatorio-corto.atrasado { background: #000; border-color: var(--alerta); color: var(--alerta); }
+
+/* Decisión 125: respaldo cuando no se abre la app de mensajes (computador o vista de prueba) */
+.sms-respaldo { margin: .75rem 0; padding: .75rem; border: 2px solid var(--principal); border-radius: .5rem; }
+.sms-respaldo .sms-estado { margin-top: 0; }
+.sms-respaldo label { display: block; font-weight: 700; margin: .5rem 0 .25rem; }
+.sms-respaldo textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 1rem; color: var(--texto); background: var(--fondo); border: 1px solid var(--texto); }
+
+/* Decisión 129: consulta al médico resuelta y avisada */
+.obs-resuelta { margin: .25rem 0 .5rem; color: var(--hecho); }
+
+/* Decisión 141: alerta de llegada al centro (verde, con texto; no depende solo del color) */
+.llegada-centro { background: #eef7f0; border-left-color: var(--hecho); }
+.llegada-centro ul { margin: .25rem 0 0; padding-left: 1.1rem; }
+.llegada-centro li { margin-bottom: .35rem; }
+.llegada-centro button.chico { min-height: 44px; padding: .2rem .9rem; margin-left: .25rem; }
+html.alto-contraste .llegada-centro { border-left-color: var(--hecho); }
+
+/* Decisión 147: aviso "Hay más abajo" (fijo abajo, solo mientras queda contenido por ver) */
+.mas-abajo { position: fixed; left: 50%; bottom: .6rem; transform: translateX(-50%); z-index: 20;
+  min-height: 44px; padding: .45rem 1.1rem; border-radius: 2rem; font-weight: 700; font-size: 1rem;
+  background: var(--principal); color: #fff; border: 2px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); white-space: nowrap; }
+.mas-abajo[hidden] { display: none; }
+.mas-abajo .flecha { display: inline-block; margin-left: .35rem; animation: bajar 1.4s ease-in-out infinite; }
+@keyframes bajar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(.3rem); } }
+@media (prefers-reduced-motion: reduce) { .mas-abajo .flecha { animation: none; } }
+body.con-mas-abajo { padding-bottom: 4.5rem; }
+html.alto-contraste .mas-abajo { background: #000; color: #fff; border-color: #fff; }
+@media print { .mas-abajo { display: none; } }
+
+/* Decisión 148: botón "Enviar por WhatsApp", separado del de mensajes */
+a.boton.whatsapp { margin-top: .6rem; }
