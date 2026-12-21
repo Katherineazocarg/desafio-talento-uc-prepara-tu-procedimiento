@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mi Guía de Preparación</title>
+  <meta name="claude:search" content="Guía para celular que muestra a un paciente su siguiente paso antes de una cirugía ambulatoria, con fechas y horas calculadas, avance y botón para pedir ayuda. Incluye vista simple para el acompañante y lista de enfermería con avisos. Diseño claro, letra grande y accesible.">
+  <meta name="theme-color" content="#671e75">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="estilos.css">
+  <script>
+    // Decisión 124 (Kathy: "crea una pantalla de inicio de la demo"): la versión publicada en GitHub Pages es solo
+    // la demostración, así que al abrir el enlace parte en la portada "Soy paciente / Soy profesional de la salud".
+    try {
+      // Excepción: el enlace del plan que el paciente manda a su acompañante (?codigo=...) abre directo el plan.
+      if (!sessionStorage.getItem("demo-iniciada") && !/[?&]codigo=/.test(location.search)) location.replace("demo.html");
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="saltar" href="#contenido">Ir al contenido</a>
+  <header class="cabecera">
+    <p class="logo"><span>Prototipo con datos ficticios</span></p>
+    <p class="marca">Mi Guía de Preparación</p>
+    <nav aria-label="Menú principal" id="menu" hidden>
+      <ul>
+        <li><a href="#inicio"><span aria-hidden="true">🏠</span> Inicio</a></li>
+        <li><a href="#plan">Pasos</a></li>
+        <li><a href="#simple">Acompañante</a></li>
+        <li><a href="#ayuda">Pedir ayuda</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="contenido" tabindex="-1"></main>
+
+  <!-- Mensajes que el lector de pantalla lee en voz alta -->
+  <div id="aviso-voz" class="solo-lector" aria-live="polite"></div>
+
+  <footer class="pie">
+    <p>Datos e instrucciones de ejemplo. No son indicaciones médicas reales.</p>
+  </footer>
+
+  <script src="datos/respaldo.js"></script>
+  <script src="logica.js"></script>
+  <script src="app.js"></script>
+  <!-- EXTRA opcional: datos compartidos con Supabase para la demostración. Si config.js no tiene datos, no hace nada. -->
+  <script src="extra-supabase/config.js"></script>
+  <script src="extra-supabase/sincronizar.js"></script>
+</body>
+</html>

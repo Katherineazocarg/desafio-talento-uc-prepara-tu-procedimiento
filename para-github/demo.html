@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mi Guía de Preparación · Demostración</title>
+  <meta name="theme-color" content="#671e75">
+  <link rel="stylesheet" href="estilos.css">
+  <style>
+    .portada-opciones { display: grid; gap: 1rem; margin: 1.5rem 0; }
+    .portada-opciones .boton { display: block; font-size: 1.25rem; padding: 1rem; }
+    .portada-opciones p { margin: .4rem 0 0; }
+    .casos { list-style: none; padding: 0; display: grid; gap: 1rem; margin: 1rem 0 1.5rem; }
+    .casos .boton { display: block; }
+    .casos p { margin: .4rem 0 0; }
+  </style>
+</head>
+<body>
+  <!-- Decisión 95: portada SOLO para la demostración (jurado). La app real mantiene entradas separadas:
+       el paciente entra por index.html y no ve el enlace a enfermería; enfermería entra por enfermeria.html. -->
+  <header class="cabecera">
+    <p class="marca">Mi Guía de Preparación</p>
+  </header>
+  <main id="contenido">
+    <h1>Demostración</h1>
+    <p>Prototipo con datos ficticios del desafío. Elija cómo quiere entrar:</p>
+    <div class="portada-opciones">
+      <div>
+        <a class="boton" href="index.html" data-caso="paciente">Soy paciente</a>
+        <p>Para probar, escriba el número <strong>061</strong> (también sirven 062 o 064). La primera vez creará una clave de 4 números.</p>
+      </div>
+      <div>
+        <a class="boton secundario" href="index.html?ahora=2027-01-11T09:00#enfermera" data-caso="profesional">Soy profesional de la salud</a>
+        <p>Abre la pantalla de enfermería con la hora simulada del 11 de enero de 2027 a las 09:00, la del criterio CA7. Para entrar: usuario <strong>enfermera</strong> y clave <strong>demo2027</strong>.</p>
+      </div>
+    </div>
+    <!-- Decisión 127 (Kathy: "la idea es que vea las cosas que hice" y "debe cumplir con las reglas de negocio"):
+         casos listos para ver. Usan solo datos del desafío y una hora simulada; no tocan a PAC-061 ni a la hora de CA7. -->
+    <h2>Casos para ver lo que agregué</h2>
+    <p>Cada caso abre la app en un momento simulado, con datos ficticios del desafío. Las horas de cada paso se calculan desde la hora de la intervención (R1) y, si esa hora cambia, se recalculan mostrando la hora anterior y la nueva (R2).</p>
+    <ul class="casos">
+      <li>
+        <a class="boton secundario" href="index.html?codigo=PAC-062#inicio" data-caso="cambio">Paciente: le cambiaron la hora de su intervención</a>
+        <p>PAC-062, colonoscopía. Es el cambio oficial del desafío: el 14 de enero de 2027 pasa de las 07:00 a las 09:30 ("Retraso en el pabellón"). Hora simulada: 12 de enero a las 09:00. La guía avisa el cambio y cada paso muestra la hora anterior y la nueva.</p>
+      </li>
+      <li>
+        <a class="boton secundario" href="index.html?codigo=PAC-062#inicio" data-caso="atrasado">Paciente: va atrasado a su intervención</a>
+        <p>El mismo paciente, el 14 de enero a las 09:05. Ya hizo los pasos anteriores, pero debía llegar al centro a las 08:00. La guía le dice "Atrasado" y le deja avisar a enfermería que llegará más tarde.</p>
+      </li>
+      <li>
+        <a class="boton secundario" href="index.html?ahora=2027-01-11T13:10#enfermera" data-caso="no-llega">Profesional de la salud: paciente que no ha llegado</a>
+        <p>Enfermería el 11 de enero a las 13:10. PAC-067 debía llegar a las 12:30 y no ha llegado: en "Agenda de hoy" aparece el aviso para llamarlo, con "Viene en camino" y "Ya llegó (lo confirmé por teléfono)". Usuario <strong>enfermera</strong>, clave <strong>demo2027</strong>.</p>
+      </li>
+      <li>
+        <a class="boton secundario" href="index.html?ahora=2027-01-12T06:00#enfermera" data-caso="ayuno">Profesional de la salud: pacientes sin confirmar el ayuno</a>
+        <p>Enfermería el 12 de enero a las 06:00. Ya pasó la hora de la "Última comida" y algunos pacientes no la han marcado. Sin ayuno no hay intervención: en "Alertas" aparecen como prioridad alta, para llamar y registrar si están en ayuno. Usuario <strong>enfermera</strong>, clave <strong>demo2027</strong>.</p>
+      </li>
+    </ul>
+    <div id="compartidos" hidden>
+      <p>Esta demostración comparte los datos entre aparatos (extra con Supabase): lo que pida el paciente en un celular se ve en el computador de enfermería.</p>
+      <p><button type="button" class="secundario" id="borrar-compartidos">Volver a los datos de ejemplo</button></p>
+      <p id="borrar-estado" role="status"></p>
+    </div>
+    <p class="nota-suave">Esta portada existe solo para la demostración. En la versión real, el paciente y enfermería entran por direcciones separadas, y el paciente no ve la entrada de enfermería.</p>
+  </main>
+  <footer class="pie">
+    <p>Datos e instrucciones de ejemplo. No son indicaciones médicas reales.</p>
+  </footer>
+  <script>
+    // La demostración parte desde el inicio, sin datos de pruebas anteriores (decisión 99). Se borra solo la primera vez
+    // que se abre la portada en esta pestaña: al volver a la portada se conserva lo hecho, para que lo que pide el paciente
+    // (por ejemplo, ayuda) aparezca después en enfermería (decisión 103).
+    try {
+      // Decisión 155: si este teléfono se usó con el enlace de pacientes, se borra todo lo escrito ANTES de cargar
+      // la sincronización con Supabase (que se carga más abajo), para que nada de eso se comparta
+      if (localStorage.getItem("solo-paciente") === "1" || sessionStorage.getItem("solo-paciente") === "1") {
+        localStorage.clear();
+        sessionStorage.removeItem("demo-iniciada");
+      }
+      sessionStorage.removeItem("solo-paciente");   // decisión 149: desde la portada se ven las dos vistas
+      if (!sessionStorage.getItem("demo-iniciada")) {
+        sessionStorage.setItem("demo-iniciada", "1");
+        localStorage.clear();
+      }
+    } catch (e) {}
+  </script>
+  <script>
+    // Decisión 127: cada botón deja la hora simulada y los datos de su caso antes de abrir la app.
+    // "Soy paciente" usa la hora real; "Soy profesional" usa la hora de CA7 (11-01-2027 09:00).
+    (function () {
+      const CAMBIO_PAC062 = { paciente_id: "PAC-062", nuevo_inicio: "2027-01-14T09:30", motivo: "Retraso en el pabellón" };   // copia de datos/cambios_simulados.json
+      const CASOS = {
+        paciente: { ahora: null },
+        profesional: { ahora: "2027-01-11T09:00" },
+        // "ac-despues": como si el paciente ya hubiera tocado "Lo completo después" en la tarjeta de datos de contacto
+        cambio: { ahora: "2027-01-12T09:00", datos: { "cambio-PAC-062": CAMBIO_PAC062, "ac-despues-PAC-062": true } },
+        atrasado: { ahora: "2027-01-14T09:05", datos: { "cambio-PAC-062": CAMBIO_PAC062, "ac-despues-PAC-062": true, "marcados-PAC-062": ["S1", "S2", "S8", "S7", "S4", "S3"] } },
+        "no-llega": { ahora: "2027-01-11T13:10" },
+        ayuno: { ahora: "2027-01-12T06:00", datos: { "pestana-enf": "alertas" } }
+      };
+      document.querySelectorAll("[data-caso]").forEach(function (a) {
+        a.addEventListener("click", function () {
+          const caso = CASOS[a.dataset.caso];
+          try {
+            if (caso.ahora) localStorage.setItem("ahora-demo", JSON.stringify(caso.ahora)); else localStorage.removeItem("ahora-demo");
+            localStorage.removeItem("paciente");   // cada caso abre su propio paciente
+            const datos = caso.datos || {};
+            Object.keys(datos).forEach(function (k) {
+              const v = JSON.stringify(datos[k]);
+              localStorage.setItem(k, v);
+              if (window.compartirCambio) window.compartirCambio(k, v);   // con el extra Supabase, queda también en la tabla
+            });
+          } catch (e) {}
+        });
+      });
+    })();
+  </script>
+  <script src="extra-supabase/config.js"></script>
+  <script src="extra-supabase/sincronizar.js"></script>
+  <script>
+    // Solo si está activa la base de datos extra (Supabase): botón para dejar la demostración como al comienzo en todos los aparatos
+    // (decisión 122: ya no se puede borrar la tabla desde la página; la función reiniciar_demo la deja con los datos de ejemplo)
+    if (window.borrarDatosCompartidos) {
+      document.getElementById("compartidos").hidden = false;
+      document.getElementById("borrar-compartidos").addEventListener("click", function () {
+        const estado = document.getElementById("borrar-estado");
+        window.borrarDatosCompartidos().then(function (ok) {
+          if (ok) { try { localStorage.clear(); } catch (e) {} }
+          estado.textContent = ok ? "Listo. La demostración volvió a los datos de ejemplo en todos los aparatos." : "No se pudo. Revise la conexión.";
+        }).catch(function () { estado.textContent = "No se pudo. Revise la conexión."; });
+      });
+    }
+  </script>
+</body>
+</html>
