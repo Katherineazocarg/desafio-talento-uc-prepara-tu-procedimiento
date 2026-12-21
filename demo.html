@@ -71,6 +71,13 @@
     // que se abre la portada en esta pestaña: al volver a la portada se conserva lo hecho, para que lo que pide el paciente
     // (por ejemplo, ayuda) aparezca después en enfermería (decisión 103).
     try {
+      // Decisión 155: si este teléfono se usó con el enlace de pacientes, se borra todo lo escrito ANTES de cargar
+      // la sincronización con Supabase (que se carga más abajo), para que nada de eso se comparta
+      if (localStorage.getItem("solo-paciente") === "1" || sessionStorage.getItem("solo-paciente") === "1") {
+        localStorage.clear();
+        sessionStorage.removeItem("demo-iniciada");
+      }
+      sessionStorage.removeItem("solo-paciente");   // decisión 149: desde la portada se ven las dos vistas
       if (!sessionStorage.getItem("demo-iniciada")) {
         sessionStorage.setItem("demo-iniciada", "1");
         localStorage.clear();

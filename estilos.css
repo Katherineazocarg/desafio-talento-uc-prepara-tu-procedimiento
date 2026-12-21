@@ -464,3 +464,9 @@ html.alto-contraste .mas-abajo { background: #000; color: #fff; border-color: #f
 
 /* Decisión 148: botón "Enviar por WhatsApp", separado del de mensajes */
 a.boton.whatsapp { margin-top: .6rem; }
+
+/* Decisión 153: "Compartir de otra forma" pequeño, de respaldo, debajo del botón de WhatsApp (área táctil de 44 px) */
+button.como-enlace { background: none; border: none; color: var(--principal); text-decoration: underline; font-weight: 600;
+  min-height: 44px; padding: .4rem 0; width: auto; }
+button.como-enlace:hover { background: none; color: var(--principal); }
+html.alto-contraste button.como-enlace { background: none; color: var(--principal); }

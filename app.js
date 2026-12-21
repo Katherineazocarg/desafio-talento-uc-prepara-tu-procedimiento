@@ -60,14 +60,18 @@ async function cargarDatos() {
 /* ---------- 2. Memoria del teléfono (localStorage) ---------- */
 // Si el navegador no deja usar localStorage, se guarda solo mientras la página esté abierta
 const memoria = {};
+// Decisión 156 (Kathy: "un link especial para que las personas la prueben sin guardar sus datos"): en paciente.html
+// (window.MODO_PRUEBA) todo se guarda solo en esta pestaña (sessionStorage), nunca en localStorage, y no se comparte.
+const MODO_PRUEBA = window.MODO_PRUEBA === true;
+function lugarGuardado() { return MODO_PRUEBA ? sessionStorage : localStorage; }
 const almacen = {
-  setItem: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { memoria[k] = v; } avisarCambio(k, v); },
-  getItem: function (k) { try { return localStorage.getItem(k); } catch (e) { return k in memoria ? memoria[k] : null; } },
-  removeItem: function (k) { try { localStorage.removeItem(k); } catch (e) { delete memoria[k]; } avisarCambio(k, null); }
+  setItem: function (k, v) { try { lugarGuardado().setItem(k, v); } catch (e) { memoria[k] = v; } avisarCambio(k, v); },
+  getItem: function (k) { try { return lugarGuardado().getItem(k); } catch (e) { return k in memoria ? memoria[k] : null; } },
+  removeItem: function (k) { try { lugarGuardado().removeItem(k); } catch (e) { delete memoria[k]; } avisarCambio(k, null); }
 };
 // EXTRA opcional (carpeta extra-supabase/): si está activa, cada cambio también se comparte con la base de datos de la demostración.
 // Sin esa carpeta o sin datos de conexión, no hace nada y la app funciona sin servidor (R8).
-function avisarCambio(k, v) { if (window.compartirCambio) { try { window.compartirCambio(k, v); } catch (e) {} } }
+function avisarCambio(k, v) { if (!MODO_PRUEBA && window.compartirCambio) { try { window.compartirCambio(k, v); } catch (e) {} } }
 function guardar(clave, valor) { almacen.setItem(clave, JSON.stringify(valor)); }
 function recuperar(clave, siNoHay) {
   const v = almacen.getItem(clave);
@@ -258,7 +262,8 @@ function procedimientoHTML(est) {
 
 // Datos del acompañante: los del archivo, más lo que el paciente escriba en "Mi acompañante"
 function acompanante(p) {
-  const base = p.acompanante || {};
+  // Decisión 152: con el enlace de pacientes es como la primera vez de verdad: el acompañante de ejemplo no viene escrito
+  const base = soloPaciente() ? {} : (p.acompanante || {});
   const propio = recuperar("acompanante-" + p.id, {});
   return { nombre: propio.nombre || base.nombre || "", parentesco: propio.parentesco || base.parentesco || "", telefono: propio.telefono || "" };
 }
@@ -277,7 +282,9 @@ function textoPlanSMS(est) {
   const ac = acompanante(est.paciente);
   const d = direccionN231(datos.establecimiento.direccion, datos.listas);
   const pendientes = est.plan.filter(function (p) { return !p.hecho; });
-  let t = "Hola" + (ac.nombre ? " " + ac.nombre : "") + ". " + (nombre ? "Soy " + nombre + ". " : "") +
+  // Decisión 155: con el enlace de pacientes, el mensaje avisa que es una prueba (para no asustar a un familiar real)
+  let t = (soloPaciente() ? "ESTO ES UNA PRUEBA de una app, los datos son inventados.\n" : "") +
+    "Hola" + (ac.nombre ? " " + ac.nombre : "") + ". " + (nombre ? "Soy " + nombre + ". " : "") +
     "Este es mi plan para la intervención: " + est.procedimiento.nombre + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + ".\n" +
     "Lugar: " + datos.establecimiento.nombre + ", " + d.calle + ", " + d.comuna + ".\n";
   if (pendientes.length) {
@@ -287,27 +294,29 @@ function textoPlanSMS(est) {
   }
   // El enlace al plan solo sirve si la app está publicada en internet (no al abrirla con doble clic)
   if (/^https?:$/.test(location.protocol)) {
-    t += "\nVer el plan completo: " + location.origin + location.pathname + "?codigo=" + encodeURIComponent(est.paciente.codigo) + "#simple";
+    t += "\nVer el plan completo: " + enlacePlan(est);
   }
   return t;
 }
 function enviarPlanHTML(est) {
   const ac = acompanante(est.paciente);
+  // Decisión 153 (Kathy: "dejar compartir solo por WhatsApp porque es lo más fácil... la mayoría lo usa"; hipótesis que
+  // se comprueba con el formulario de prueba): WhatsApp es el botón principal; "Compartir de otra forma" queda pequeño
+  // abajo, de respaldo, para quien no usa WhatsApp. Se quitó el botón de SMS.
+  const otraForma = '<p><button type="button" class="como-enlace" id="compartir" data-texto="' + esc(textoPlanSMS(est)) + '">Compartir de otra forma</button></p>' +
+    '<p id="compartir-estado" role="status"></p>' +
+    '<div id="sms-respaldo" class="sms-respaldo" hidden>' +
+    '<label for="sms-texto">Texto de su plan</label><textarea id="sms-texto" rows="6" readonly></textarea>' +
+    '<p><button type="button" class="secundario" id="copiar-plan">Copiar el texto</button></p><p class="sms-estado" role="status"></p></div>';
   if (!ac.telefono) {
-    return '<p class="ayuda">Para enviar su plan por mensaje, primero registre el teléfono de su acompañante en <a href="#simple">Acompañante</a>.</p>';
+    return '<p class="ayuda">Para enviar su plan por WhatsApp, primero registre el teléfono de su acompañante en <a href="#simple">Acompañante</a>.</p>' + otraForma;
   }
-  const numero = ac.telefono.replace(/[^\d+]/g, "");
-  return '<a class="boton ancho" id="enviar-sms" href="sms:' + esc(numero) + "?body=" + esc(encodeURIComponent(textoPlanSMS(est))) + '">' +
-    '<span aria-hidden="true">✉️</span> Enviar mi plan a ' + esc(ac.nombre || "mi acompañante") + " por mensaje</a>" +
-    // Decisión 148 (Kathy): también por WhatsApp. Enlace oficial "clic para chatear" de WhatsApp: https://wa.me/<número
-    // internacional sin +, espacios ni guiones>?text=<texto>. Abre WhatsApp con el número y el texto ya escritos.
-    '<a class="boton ancho whatsapp" id="enviar-whatsapp" target="_blank" rel="noopener" href="https://wa.me/' + esc(numero.replace(/[^\d]/g, "")) +
+  const numero = ac.telefono.replace(/[^\d]/g, "");
+  // Enlace oficial "clic para chatear" de WhatsApp (decisión 148): https://wa.me/<número internacional sin +>?text=<texto>
+  return '<a class="boton ancho whatsapp" id="enviar-whatsapp" target="_blank" rel="noopener" href="https://wa.me/' + esc(numero) +
     "?text=" + esc(encodeURIComponent(textoPlanSMS(est))) + '"><span aria-hidden="true">💬</span> Enviar mi plan a ' + esc(ac.nombre || "mi acompañante") +
     ' por WhatsApp<span class="solo-lector"> (se abre en otra ventana)</span></a>' +
-    '<p class="ayuda">Se abrirá la app de mensajes o WhatsApp con todo escrito. Solo toque Enviar.</p>' +
-    '<div id="sms-respaldo" class="sms-respaldo" hidden><p class="sms-estado" role="status"></p>' +
-    '<label for="sms-texto">Texto de su plan</label><textarea id="sms-texto" rows="6" readonly></textarea>' +
-    '<p><button type="button" class="secundario" id="copiar-plan">Copiar el texto</button></p></div>';
+    '<p class="ayuda">Se abrirá WhatsApp con su plan ya escrito. Solo toque Enviar.</p>' + otraForma;
 }
 
 // "¿Cómo lo hago?": explicación breve de un paso (datos/detalles_pasos.json)
@@ -468,6 +477,17 @@ function pantallaCodigo(error) {
     "</form>";
 }
 
+// Decisión 151 (Kathy: "debería mostrar no solo la fecha, la hora también"): fecha y hora de ahora
+// (en modo demostración, la hora simulada). Se actualiza cada 30 segundos sin avisar al lector de pantalla.
+function textoHoy() {
+  const a = ahora();
+  return "Hoy es " + formatoDiaCompleto(a) + " y son las " + formatoHora(a) + " horas.";
+}
+setInterval(function () {
+  const e = document.querySelector(".fecha-hoy");
+  if (e) e.textContent = textoHoy();
+}, 30000);
+
 // 5b. Siguiente paso (R2) con recordatorio
 function pantallaInicio(est) {
   const sig = siguientePaso(est.plan);
@@ -477,7 +497,7 @@ function pantallaInicio(est) {
   const tipoId = datos.listas.tipo_identificador[String(est.paciente.tipo_identificador)] || "";
   let html = '<h1 tabindex="-1">Hola' + (nombre ? ", " + esc(nombre) : "") + "</h1>" +
     // Decisión 118 (Kathy): mostrar la fecha de hoy, para ubicarse respecto de los pasos (en modo demostración es la fecha simulada)
-    '<p class="fecha-hoy">Hoy es ' + esc(formatoDiaCompleto(ahora())) + "</p>";
+    '<p class="fecha-hoy">' + esc(textoHoy()) + "</p>";
   if (esReprogramada(est)) {
     const med = est.plan.find(esMedicamento);
     const conf = confirmacionReprog(est.cambio);
@@ -627,7 +647,6 @@ function pantallaPlan(est) {
 
 // 5d. Vista simple para el acompañante (y sus datos de contacto)
 function pantallaSimple(est) {
-  const enlace = location.origin + location.pathname + "?codigo=" + encodeURIComponent(est.paciente.codigo) + "#simple";
   let html = '<h1 tabindex="-1">Plan para la ' + esc(est.procedimiento.nombre.charAt(0).toLowerCase() + est.procedimiento.nombre.slice(1)) + "</h1>" +
     pacienteHTML(est) +
     '<p class="cirugia"><strong>Intervención:</strong> ' + textoCirugia(est.fechaCirugia) + "</p>" + procedimientoHTML(est) + lugarHTML() +
@@ -637,9 +656,7 @@ function pantallaSimple(est) {
     html += "<li><strong>" + esc(p.cuando) + ":</strong> " + esc(p.titulo) +
       (p.hecho ? " (hecho)" : "") + (p.cambio ? " (cambió)" : "") + "</li>";
   });
-  html += "</ol>" + enviarPlanHTML(est) +
-    '<div class="botones"><button type="button" class="secundario" id="compartir" data-enlace="' + esc(enlace) + '">Compartir de otra forma</button></div>' +
-    '<p id="compartir-estado" role="status"></p>';
+  html += "</ol>" + enviarPlanHTML(est);
   html += formAcompanante(est, false);
   return html;
 }
@@ -1666,8 +1683,27 @@ function panelDemo(est) {
     (est.cambio ? '<p><button type="button" class="secundario" id="deshacer-cambio">Volver a la fecha original</button></p>' : "") +
     '<p><button type="button" class="secundario" id="salir">Salir y escribir otro código</button></p>' +
     panelHora(true) +
-    // El paciente no ve la entrada de enfermería. En la demostración se llega desde aquí o desde enfermeria.html
-    '<p><a href="#enfermera" id="enlace-enfermeria">Ver la pantalla de enfermería</a></p>' + "</details>";
+    // El paciente no ve la entrada de enfermería. En la demostración se llega desde aquí o desde enfermeria.html.
+    // Decisión 149: si entró por el enlace exclusivo del paciente (paciente.html), este enlace tampoco aparece.
+    (soloPaciente() ? "" : '<p><a href="#enfermera" id="enlace-enfermeria">Ver la pantalla de enfermería</a></p>') + "</details>";
+}
+
+// Enlace del plan para el acompañante. Decisión 152: si entró por el enlace de pacientes, el enlace también pasa por
+// paciente.html (así quien lo recibe tampoco comparte datos con Supabase) y, en el caso del cambio de hora, lo lleva.
+function enlacePlan(est) {
+  if (soloPaciente()) {
+    const dir = location.origin + location.pathname.replace(/[^/]*$/, "");
+    const caso = est.paciente.id === "PAC-062" && recuperar("cambio-PAC-062", null) ? "&caso=cambio" : "";
+    return dir + "paciente.html?codigo=" + encodeURIComponent(est.paciente.codigo) + caso + "#simple";
+  }
+  return location.origin + location.pathname + "?codigo=" + encodeURIComponent(est.paciente.codigo) + "#simple";
+}
+
+// Decisión 149: paciente.html marca la pestaña como "solo paciente" (demo.html lo quita)
+function soloPaciente() {
+  // Decisión 155: la marca también queda en localStorage, por si se abre otra pestaña en el mismo teléfono
+  if (MODO_PRUEBA) return true;
+  try { return sessionStorage.getItem("solo-paciente") === "1" || localStorage.getItem("solo-paciente") === "1"; } catch (e) { return false; }
 }
 
 /* ---------- 6. Navegar entre pantallas ---------- */
@@ -1711,8 +1747,8 @@ function pantallaClave(id, error) {
   const crear = !tieneClave(id);
   return '<h1 tabindex="-1">' + (crear ? "Cree su clave" : "Escriba su clave") + "</h1>" +
     '<p>Número de Historia Clínica: <strong>' + esc(id) + "</strong></p>" +
-    (crear ? '<p>Para cuidar su información, cree una clave de 4 números. Después la puede cambiar en "Ver mis datos".</p>' +
-      '<p class="ayuda">No use números fáciles de adivinar, como 1234, 1111 o su número de Historia Clínica.</p>' : "") +
+    // Decisión 150 (Kathy: "no tan exigente", "es para una demo"): solo pide crear la clave, sin advertencias
+    (crear ? '<p>Cree una clave de 4 números. Después la puede cambiar en "Ver mis datos".</p>' : "") +
     '<form id="form-clave" data-id="' + esc(id) + '" novalidate>' +
     (error ? '<p class="error" id="clave-error" role="alert">' + esc(error) + "</p>" : "") +
     campoPinHTML("pin", crear ? "Su nueva clave (4 números)" : "Su clave (4 números)", "", crear ? "new-password" : "current-password") +
@@ -1753,6 +1789,9 @@ function claveFacil(pin, id) {
   const numero = normalizarCodigo(id).replace(/[^0-9]/g, "");
   return !!numero && pin === numero.padStart(4, "0").slice(-4);                                   // su número de Historia Clínica (PAC-061 → 0061)
 }
+// Decisión 150: en la demostración NO se bloquean las claves fáciles, para que cualquier persona la pruebe sin trabas
+// (Kathy: le parecía demasiado exigente para un adulto mayor). En uso real se dejaría en true (NIST SP 800-63B-4 y OWASP).
+const BLOQUEAR_CLAVES_FACILES = false;
 const CLAVE_FACIL = "Esa clave es muy fácil de adivinar (por ejemplo 1234, 1111, 1212 o su número de Historia Clínica). Elija otros 4 números.";
 // Decisión 146: los intentos fallidos se cuentan por paciente y quedan guardados en este teléfono (antes se perdían al recargar).
 // Desde el 5.º, hay que esperar cada vez más (30 segundos, 1, 2, 4 y 8 minutos). Al 10.º la clave se bloquea (NIST: no más de 10 para un PIN).
@@ -2286,17 +2325,18 @@ main.addEventListener("click", function (e) {
     t.setAttribute("tabindex", "-1"); t.focus();
   }
   if (b.id === "compartir") {
-    const enlace = b.dataset.enlace;
-    const estado = document.getElementById("compartir-estado");
-    if (navigator.share) {
-      navigator.share({ title: "Plan para la intervención", url: enlace }).catch(function () {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(enlace).then(function () {
-        estado.textContent = "Enlace copiado. Péguelo en un mensaje para su acompañante.";
+    // Decisión 153: comparte el texto del plan (con el enlace al final) con las apps del teléfono; si no se puede
+    // (por ejemplo en el computador), muestra el texto para copiarlo
+    const texto = b.dataset.texto;
+    const mostrarTexto = function () {
+      const caja = document.getElementById("sms-respaldo");
+      caja.hidden = false; document.getElementById("sms-texto").value = texto;
+      copiarTexto(texto).then(function (ok) {
+        document.getElementById("compartir-estado").textContent = ok ? "Su plan quedó copiado: péguelo en un mensaje para su acompañante." : "Copie este texto y péguelo en un mensaje para su acompañante.";
       });
-    } else {
-      estado.textContent = "Copie este enlace: " + enlace;
-    }
+    };
+    if (navigator.share) navigator.share({ title: "Plan para la intervención", text: texto }).catch(function (err) { if (err && err.name !== "AbortError") mostrarTexto(); });
+    else mostrarTexto();
   }
 });
 
@@ -2485,7 +2525,8 @@ main.addEventListener("click", function (e) {
   let desdePortada = false;
   try { desdePortada = sessionStorage.getItem("demo-iniciada") === "1"; } catch (e) {}
   const cabecera = document.querySelector(".cabecera");
-  if (!desdePortada || !cabecera) return;
+  // Decisión 155: con el enlace de pacientes no aparece (la portada sí comparte datos con Supabase)
+  if (!desdePortada || !cabecera || soloPaciente()) return;
   const p = document.createElement("p");
   p.className = "volver-demo";
   p.innerHTML = '<a class="boton secundario" href="demo.html"><span aria-hidden="true">←</span> Volver al inicio de la demostración</a>';
@@ -2503,7 +2544,7 @@ async function enviarClave(form) {
   if (!pinValido(pin)) return error("La clave debe tener 4 números.");
   if (!tieneClave(id)) {
     const pin2 = document.getElementById("pin2").value.trim();
-    if (claveFacil(pin, id)) return error(CLAVE_FACIL);
+    if (BLOQUEAR_CLAVES_FACILES && claveFacil(pin, id)) return error(CLAVE_FACIL);
     if (pin !== pin2) return error("Las dos claves no son iguales. Escríbalas de nuevo.");
     guardar("pin-" + id, await resumenPin(id, pin));
   } else if (await resumenPin(id, pin) !== recuperar("pin-" + id)) {
@@ -2523,7 +2564,7 @@ async function cambiarClave(form) {
   const nueva2 = document.getElementById("pin-nueva2").value.trim();
   if (actual && await resumenPin(id, actual.value.trim()) !== recuperar("pin-" + id)) { estado.textContent = "La clave actual no es correcta."; return; }
   if (!pinValido(nueva)) { estado.textContent = "La clave nueva debe tener 4 números."; return; }
-  if (claveFacil(nueva, id)) { estado.textContent = CLAVE_FACIL; return; }
+  if (BLOQUEAR_CLAVES_FACILES && claveFacil(nueva, id)) { estado.textContent = CLAVE_FACIL; return; }
   if (nueva !== nueva2) { estado.textContent = "Las dos claves nuevas no son iguales."; return; }
   guardar("pin-" + id, await resumenPin(id, nueva));
   form.reset();

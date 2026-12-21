@@ -14,13 +14,15 @@
 (function () {
   const cfg = window.CONFIG_SUPABASE || {};
   if (!cfg.url || !cfg.clavePublica || !window.fetch) return;   // apagado: la app funciona como siempre
+  // Decisión 152: quien entra por el enlace de pacientes (paciente.html) no comparte nada: lo que escribe queda solo en su teléfono
+  try { if (sessionStorage.getItem("solo-paciente") === "1" || localStorage.getItem("solo-paciente") === "1") return; } catch (e) { return; }
   const raiz = cfg.url.replace(/\/+$/, "") + "/rest/v1/";
   const base = raiz + encodeURIComponent(cfg.tabla || "demo_estado");
   // Supabase pide enviar la clave publicable en el encabezado "apikey". La antigua "anon" (JWT) también va en Authorization.
   const encabezados = { "apikey": cfg.clavePublica, "Content-Type": "application/json" };
   if (/^eyJ/.test(cfg.clavePublica)) encabezados["Authorization"] = "Bearer " + cfg.clavePublica;
 
-  const SOLO_ESTE_APARATO = /^(paciente|pin-.*|ahora-demo|alto-contraste|pestana-enf|qa-.*|sync-.*)$/;
+  const SOLO_ESTE_APARATO = /^(solo-paciente|paciente|pin-.*|ahora-demo|alto-contraste|pestana-enf|qa-.*|sync-.*)$/;
   function seComparte(k) { return typeof k === "string" && k.length <= 120 && !SOLO_ESTE_APARATO.test(k); }
   // Revisa la forma del dato con las reglas de app.js (en la portada demo.html no está app.js: se acepta lo que tenga clave de paciente)
   function esValido(k, valor) {
