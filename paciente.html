@@ -37,7 +37,7 @@
     // Decisión 156 (Kathy: "un link especial para que las personas la prueben sin guardar sus datos"):
     // enlace para pacientes y probadores. Es la misma app, pero lo que se escribe queda solo en esta pestaña
     // (sessionStorage) y se borra al cerrarla; esta página no carga la conexión con Supabase ni tiene enlace a la portada
-    // ni a enfermería. Con ?caso=cambio abre a PAC-062, al que le cambiaron la hora (cambio oficial de datos/cambios_simulados.json).
+    // ni a enfermería. Con ?caso=cambio deja listo el cambio de hora de PAC-062 (el probador escribe 062) (cambio oficial de datos/cambios_simulados.json).
     window.MODO_PRUEBA = true;
     (function () {
       try {
@@ -48,7 +48,7 @@
             sessionStorage.setItem("ahora-demo", JSON.stringify("2027-01-12T09:00"));   // misma hora que el caso de demo.html
             sessionStorage.setItem("cambio-PAC-062", JSON.stringify({ paciente_id: "PAC-062", nuevo_inicio: "2027-01-14T09:30", motivo: "Retraso en el pabellón" }));
           }
-          if (!q.get("codigo")) history.replaceState(null, "", "paciente.html?caso=cambio&codigo=PAC-062" + (location.hash || "#inicio"));
+          // Decisión 157 (Kathy): parte en la pantalla del número, como la primera vez real; el probador escribe 062.
         }
       } catch (e) {}
     })();

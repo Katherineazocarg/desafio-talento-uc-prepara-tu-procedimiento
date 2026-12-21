@@ -468,7 +468,7 @@ function pantallaCodigo(error) {
     '<label for="codigo">Número de Historia Clínica</label>' +
     // Decisión 91: "PAC-" ya escrito; el paciente escribe solo los números (teclado numérico en el celular).
     // Si pega el código completo (PAC-061 o el de cirugía, CIR-4821) también funciona: buscarPaciente lo limpia.
-    '<p class="ayuda" id="codigo-ayuda">Escriba solo los números que van después de PAC-. Por ejemplo: 061.</p>' +
+    '<p class="ayuda" id="codigo-ayuda">Escriba solo los números que van después de PAC-. Por ejemplo: ' + (casoCambioPrueba() ? "062" : "061") + '.</p>' +
     (error ? '<p class="error" id="codigo-error">' + esc(error) + "</p>" : "") +
     '<div class="tel-grupo"><span class="prefijo" aria-hidden="true">PAC-</span>' +
     '<input type="text" inputmode="numeric" id="codigo" name="codigo" autocomplete="off" autocapitalize="characters" ' +
@@ -1700,6 +1700,11 @@ function enlacePlan(est) {
 }
 
 // Decisión 149: paciente.html marca la pestaña como "solo paciente" (demo.html lo quita)
+// Decisión 157: en paciente.html?caso=cambio el ejemplo del número es 062 (el caso al que le cambiaron la hora).
+function casoCambioPrueba() {
+  try { return !!window.MODO_PRUEBA && new URLSearchParams(location.search).get("caso") === "cambio"; } catch (e) { return false; }
+}
+
 function soloPaciente() {
   // Decisión 155: la marca también queda en localStorage, por si se abre otra pestaña en el mismo teléfono
   if (MODO_PRUEBA) return true;
