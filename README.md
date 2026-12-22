@@ -29,7 +29,7 @@ Pensé primero en **un adulto mayor que no se maneja con el celular y ve poco**.
 
 | Regla | Criterio | Qué se ve en la app | Cómo se comprobó |
 |---|---|---|---|
-| **R1** Horas calculadas | **CA1**, **CA2** | PAC-061: última comida desde las 00:30 del 12 de enero de 2027; llegar al centro a las 06:30 | Prueba automática y pantalla |
+| **R1** Horas calculadas | **CA1**, **CA2** | PAC-061: última comida desde las 12:30 AM (00:30) del 12 de enero de 2027; llegar al centro a las 6:30 AM | Prueba automática y pantalla |
 | **R2** Siguiente paso y avance | — | Inicio: un solo paso, con fecha, hora y "0 de 7 pasos listos" | Prueba automática y pantalla |
 | **R3** Cambio de fecha | **CA3** | Al pasar al 13 de enero a las 10:00, cada paso muestra "Ahora" y "Antes" | Prueba automática y pantalla |
 | **R4** Español claro | — | Frases cortas y trato de "usted" | Revisión de textos y prueba con una persona mayor |
@@ -40,7 +40,7 @@ Pensé primero en **un adulto mayor que no se maneja con el celular y ve poco**.
 
 **Para verlo en 3 minutos,** desde la demostración:
 
-1. **CA1 y CA2:** "Soy paciente", número **061**, cree una clave de 4 números, toque "Entendido, ver mi plan" y "Lo completo después", y abra "Pasos".
+1. **CA1 y CA2:** "Soy paciente", número **061**, cree una clave de 4 números, toque "Entendido, ver mi plan" y abra "Mi plan" en el menú.
 2. **CA3:** en Inicio, abra "Modo demostración" y toque "Simular cambio de fecha de la cirugía".
 3. **CA7:** "Soy profesional de la salud" (usuario **enfermera**, clave **demo2027**) y abra "Alertas". Arriba dice "Necesita ayuda (3)".
 
@@ -122,9 +122,9 @@ El 22 de diciembre de 2026 la probó una persona de entre 60 y 69 años, en la v
 | Qué pasó en la prueba | Qué cambié |
 |---|---|
 | La palabra "procedimiento" no se entendía bien | La guía dice "cirugía" o "examen", según el caso |
-| Le costó volver a los pasos después de compartir el plan | Botón "Volver a mis pasos" |
+| Le costó volver a los pasos después de compartir el plan | Botón "Volver a mi plan" |
 | Elegir entre celular y teléfono fijo sobraba | Un solo campo, con "+56" ya escrito |
-| "07:00" no decía si era de la mañana o de la tarde, y pidió que se aclarara | Cada hora dice a. m. o p. m.: "07:00 horas (7:00 a. m.)" |
+| "07:00" no decía si era de la mañana o de la tarde, y pidió que se aclarara | Cada hora dice AM o PM: "7:00 AM" |
 
 Después de la prueba también decidí yo estos cambios, casi todos de palabras puntuales, para que se entienda mejor:
 
@@ -135,8 +135,9 @@ Después de la prueba también decidí yo estos cambios, casi todos de palabras 
 | "Si tiene dudas, toque «Pedir ayuda»" | Lo mismo, y agrega: "arriba en la pantalla. Ahí puede pedir que enfermería le llame" |
 | "Teléfono del acompañante" | "Escriba el teléfono del acompañante" |
 | "Plan para la cirugía…", como título | "Compartir con mi acompañante" |
-| "Ya hizo todos los pasos. Lo esperamos en el centro" | "¡Listo! Ya terminó su preparación", con el día y la hora en que lo esperamos |
-| Botón "Alto contraste" en la guía del paciente | Lo saqué porque distraía. Los colores normales cumplen el contraste exigido |
+| "Ya hizo todos los pasos. Lo esperamos en el centro" | "¡Listo! Ya terminó su preparación", con el día, la hora y el lugar en que lo esperamos |
+| "Pasos", en el menú | "Mi plan" |
+| Botón "Alto contraste" | Lo saqué de toda la app porque distraía. Los colores normales cumplen el contraste exigido |
 
 La persona mayor la aprobaría con los cambios que sugirió, que ya están hechos.
 
@@ -167,7 +168,7 @@ El detalle de cada decisión está en [`registro-decisiones.md`](registro-decisi
 
 | Caso límite | Qué pasa |
 |---|---|
-| Ayuno que empieza de madrugada (00:30) | Conserva su hora y dice "Puede marcarlo antes, al acostarse" |
+| Ayuno que empieza de madrugada (12:30 AM) | Conserva su hora y dice "Puede marcarlo antes, al acostarse" |
 | Faltan 25 horas (PAC-066) | No entra en "Necesita ayuda", pero sí en la alerta del medicamento |
 | Cambia la fecha con pasos ya marcados | Se desmarcan y la app lo explica |
 | Medicamento suspendido tarde | Calcula la primera fecha posible y propone un cupo libre |

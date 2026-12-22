@@ -384,53 +384,11 @@ body.vista-enfermera .reloj strong { font-size: 1.25rem; }
 .resumen-ayuda .med-datos li { border: 0; padding: 0; background: none; margin: .15rem 0; }
 .form-med input[type="datetime-local"] { width: 100%; max-width: 22rem; }
 
-/* Decisión 117 (Kathy): "Alto contraste" con FONDO OSCURO y LETRAS CLARAS (antes era negro sobre blanco, decisión 105).
-   Colores institucionales aclarados para leerse sobre negro (contraste medido con la fórmula de WCAG 2.1). */
-html.alto-contraste {
-  color-scheme: dark;        /* casillas, listas y barras del navegador también en oscuro */
-  --texto: #ffffff;          /* sobre negro: 21:1 */
-  --fondo: #000000;
-  --principal: #e6b3f2;      /* morado institucional aclarado: ver README */
-  --azul: #8cc2ff;           /* azul institucional aclarado */
-  --hecho: #8fe3a0;
-  --alerta: #ff9e9e;
-  --suave: #000000;
-  --alerta-fondo: #000000;
-  --cambio-fondo: #000000;
-}
-html.alto-contraste body { background: #000; color: #fff; }
 /* Fondos claros de tarjetas, avisos, etiquetas y campos: pasan a negro con borde blanco */
-html.alto-contraste :is(.tarjeta, .paso, .cambio, .recordatorio, .alerta, .confirmado, .acompana, .aplauso, .nota, .reloj,
-  .recordatorio-corto, .madrugada, .donde-detalle, .etiqueta, .alerta-suave, .contador, .opcion,
-  fieldset, .demo, .atraso, input, textarea, select) {
-  background: #000; color: #fff; border-color: #fff;
-}
-html.alto-contraste .tel-grupo .prefijo, html.alto-contraste .lista-hoy > li, html.alto-contraste .saltar:focus { background: #000; color: #fff; border-color: #fff; }
-html.alto-contraste .tarjeta.principal { border: 4px solid var(--principal); }
-html.alto-contraste :is(.ayuda, .pie, .nota-suave, .acompana, .logo span, del, .sesion-enf, .aplauso, .etiqueta.suave, .etiqueta.leve) { color: #fff; }
-html.alto-contraste :is(.error, .prioridad-titulo, .sin-contacto) { color: var(--alerta); }
-html.alto-contraste :is(.alerta, .alerta-suave) { border-left-color: var(--alerta); }
-html.alto-contraste .resumen-ayuda.prioridad li { border-left-color: var(--alerta); }
-html.alto-contraste :is(.recordatorio) { border-left-color: #ffd27a; }
-html.alto-contraste :is(.estado-hecho, .por-enfermeria) { color: var(--hecho); }
-html.alto-contraste .paso.hecho, html.alto-contraste .confirmado { border-color: var(--hecho); }
-html.alto-contraste a { color: var(--principal); text-decoration-thickness: 2px; }
-html.alto-contraste .etiqueta { border-width: 2px; border-color: currentColor; }
-html.alto-contraste .etiqueta.critico { color: var(--alerta); }
 /* Botones: fondo claro con letra negra; secundarios: fondo negro con borde y letra claros */
-html.alto-contraste :is(button, .boton) { background: var(--principal); border-color: var(--principal); color: #000; }
-html.alto-contraste :is(button.secundario, .boton.secundario) { background: #000; color: var(--principal); }
-html.alto-contraste .boton.ayuda-btn { background: var(--alerta); border-color: var(--alerta); color: #000; }
-html.alto-contraste .pestanas [role="tab"] { background: #000; color: var(--principal); border-color: var(--principal); }
-html.alto-contraste .pestanas [role="tab"][aria-selected="true"], html.alto-contraste nav a[aria-current="page"] { background: var(--principal); color: #000; }
-html.alto-contraste .campana { background: #ffbf47; color: #000; }
-/* El logo es de colores sobre transparente: va sobre una franja blanca para que se vea */
-html.alto-contraste .logo img { background: #fff; padding: .25rem .4rem; border-radius: .3rem; }
-#alto-contraste { min-height: 2.75rem; }
 /* Decisión 106: volver a la portada de la demostración */
 /* Decisión 222: enlace corto de vuelta a la portada, en la línea de "Prototipo con datos ficticios" */
 .logo .volver-demo { font-size: .75rem; font-weight: 700; color: var(--principal); display: inline-flex; align-items: center; min-height: 24px; }
-html.alto-contraste .logo .volver-demo { color: #fff; }
 
 /* Decisión 107: ingreso simulado (clave del paciente y de enfermería) */
 input.pin { margin-bottom: 1rem; width: 9rem; max-width: 100%; font-size: 1.5rem; letter-spacing: .3em; text-align: center; }
@@ -443,7 +401,6 @@ input.pin { margin-bottom: 1rem; width: 9rem; max-width: 100%; font-size: 1.5rem
 /* Decisión 121: paso atrasado (pasó más de una hora sin marcar) */
 .recordatorio-corto.atrasado { background: var(--alerta-fondo); border-color: var(--alerta); color: var(--alerta); }
 .recordatorio-corto.atrasado strong { color: var(--alerta); }
-html.alto-contraste .recordatorio-corto.atrasado { background: #000; border-color: var(--alerta); color: var(--alerta); }
 
 /* Decisión 125: respaldo cuando no se abre la app de mensajes (computador o vista de prueba) */
 
@@ -455,7 +412,6 @@ html.alto-contraste .recordatorio-corto.atrasado { background: #000; border-colo
 .llegada-centro ul { margin: .25rem 0 0; padding-left: 1.1rem; }
 .llegada-centro li { margin-bottom: .35rem; }
 .llegada-centro button.chico { min-height: 44px; padding: .2rem .9rem; margin-left: .25rem; }
-html.alto-contraste .llegada-centro { border-left-color: var(--hecho); }
 
 /* Decisión 147: aviso "Hay más abajo" (fijo abajo, solo mientras queda contenido por ver) */
 .mas-abajo { position: fixed; left: 50%; bottom: .6rem; transform: translateX(-50%); z-index: 20;
@@ -466,7 +422,6 @@ html.alto-contraste .llegada-centro { border-left-color: var(--hecho); }
 @keyframes bajar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(.3rem); } }
 @media (prefers-reduced-motion: reduce) { .mas-abajo .flecha { animation: none; } }
 body.con-mas-abajo { padding-bottom: 4.5rem; }
-html.alto-contraste .mas-abajo { background: #000; color: #fff; border-color: #fff; }
 @media print { .mas-abajo { display: none; } }
 
 /* Decisión 148: botón "Enviar por WhatsApp", separado del de mensajes */
@@ -563,7 +518,6 @@ body.con-mas-abajo { padding-bottom: 4.5rem; }
 .mas-abajo .mas-texto { font-size: min(.75rem, 18px); }
 body.con-mas-abajo::after { content: ""; position: fixed; left: 0; right: 0; bottom: 0; z-index: 19;
   height: calc(min(3rem, 72px) + 8px); background: var(--fondo, #fff); border-top: 1px solid #b9b9c3; }
-html.alto-contraste body.con-mas-abajo::after { background: #000; border-top-color: #fff; }
 @media print { body.con-mas-abajo::after { display: none; } }
 /* Decisión 220 (R2): "Enfermería actualizó su plan" compacto en Inicio */
 .recordatorio.enf-actualizo { padding: .5rem .6rem; margin: .5rem 0 .5rem; }
@@ -642,18 +596,6 @@ main, .tarjeta, .paso, form, details.donde { container-type: inline-size; }
 
 /* Decisión 221: "Necesita ayuda" (CA7) en una línea arriba de Alertas */
 .ca7-corto { margin: .5rem 0 1rem; padding: .5rem .75rem; border-left: 4px solid var(--principal); background: var(--suave); }
-html.alto-contraste .ca7-corto { background: #000; border-left-color: #fff; }
-/* Decisión 223: alto contraste en enfermería. Las tarjetas, la tabla de Hoy, el calendario y los avisos de motivo
-   tenían fondo claro fijo y, con la letra blanca del alto contraste, el texto no se leía (axe: color-contrast) */
-html.alto-contraste :is(.vista-enfermera .resumen-ayuda > li, .cal-dia, .cal-item, .aviso-motivo, .avisos-linea,
-  .tabla-hoy th, .hoy-detalle > summary, .etiqueta.reprogramada) { background: #000; color: #fff; border-color: #fff; }
-html.alto-contraste .vista-enfermera .resumen-ayuda.prioridad > li { border-left-color: var(--alerta); }
-html.alto-contraste :is(.cal-item, .cal-dia.cal-hoy) { border-left-color: var(--principal); }
-html.alto-contraste :is(.cal-item.cal-reprog, .aviso-motivo) { border-left-color: #ffd27a; }
-html.alto-contraste .cal-item.cal-anulada { border-left-color: #fff; }
-html.alto-contraste .hoy-detalle > summary { color: var(--principal); border-color: var(--principal); }
-html.alto-contraste .alerta-parte { border-top-color: #fff; }
-html.alto-contraste .vista-enfermera .por-paciente .alerta-parte > :is(details, .botones, form, p:has(> button)) { border-left-color: #fff; }
 /* Decisión 229: aviso cuando se escribe algo que no es letra en un nombre o parentesco */
 .aviso-letras { margin: .25rem 0 .75rem; font-weight: 600; }
 .aviso-letras:empty { margin: 0; }

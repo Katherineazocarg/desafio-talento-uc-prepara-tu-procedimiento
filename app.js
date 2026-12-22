@@ -262,8 +262,8 @@ function textoAtraso(min) { return min >= 60 ? "1 hora o más" : "unos " + min +
 function atrasoHTML(est) {
   const at = recuperar("atraso-" + est.paciente.id, null);
   return '<div class="atraso" role="group" aria-labelledby="titulo-atraso"><h3 id="titulo-atraso">¿Llegará más tarde de la hora?</h3>' +
-    (at ? '<p class="confirmado" id="atraso-ok"><strong>✔ Usted avisó</strong> a las ' + formatoHora(new Date(at.hora)) +
-      " horas que llegará " + textoAtraso(at.min) + " tarde. Enfermería ya sabe. Si cambia, avise de nuevo.</p>"
+    (at ? '<p class="confirmado" id="atraso-ok"><strong>✔ Usted avisó</strong> a las ' + horaHoras(new Date(at.hora)) +
+      " que llegará " + textoAtraso(at.min) + " tarde. Enfermería ya sabe. Si cambia, avise de nuevo.</p>"
       : "<p>Toque cuánto se va a atrasar. Le avisaremos a enfermería.</p>") +
     '<div class="botones-atraso">' + OPCIONES_ATRASO.map(function (o) {
       return '<button type="button" class="secundario" data-atraso="' + o[0] + '"' + (at && at.min === o[0] ? ' aria-pressed="true"' : ' aria-pressed="false"') + ">" + o[1] + "</button>"; }).join("") +
@@ -322,29 +322,37 @@ function avisoCritico(est) {
 function textoCirugia(fecha) {
   return "El " + formatoDiaCompleto(fecha) + ", a las " + horaHoras(fecha);
 }
+// En medio de una frase: "el jueves…, a las 7:00 AM" (sin pasar AM a minúscula, decisión 249)
+function textoCirugiaMin(fecha) {
+  return "el " + formatoDiaCompleto(fecha) + ", a las " + horaHoras(fecha);
+}
 // Decisión 234 (Kathy, prueba con una persona mayor: "debe decir desde las 19 horas") y decisión 237 (Kathy: "debe decir
 // horas y especificar el horario a. m. o p. m."): en la guía del paciente cada hora dice "horas" y, entre paréntesis,
 // la hora con a. m. o p. m.: "07:00 horas (7:00 a. m.)", "19:00 horas (7:00 p. m.)". Las 12:00 y las 00:00 dicen
 // "mediodía" y "medianoche", sin ambigüedad. La hora no cambia: se sigue calculando desde la cirugía o el examen (R1).
+// Decisión 249 (Kathy: "debe ser 5:30 AM, no colocarle entre paréntesis, más específico"; antes, decisiones 234 y 237,
+// "07:00 horas (7:00 a. m.)"): en la guía del paciente, el WhatsApp y la voz, la hora va una sola vez, con AM o PM.
+// Las 12:00 y las 00:00 se dicen con palabras para que no haya duda. Enfermería sigue con "07:00 horas".
+// La hora es la misma de R1 (CA1: 00:30 del 12 de enero = 12:30 AM del 12 de enero); logica.js no cambia.
 function momentoDelDia(h, m) {
-  if (m === 0 && h === 12) return "mediodía";
-  if (m === 0 && h === 0) return "medianoche";
-  // Con espacios que no se cortan, para que "a. m." no quede partido en dos líneas
-  return (h % 12 === 0 ? 12 : h % 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " a.\u00a0m." : " p.\u00a0m.");
+  if (m === 0 && h === 12) return "12:00 del mediodía";
+  if (m === 0 && h === 0) return "12:00 de la medianoche";
+  // Con espacio que no se corta, para que "AM" no quede solo en otra línea
+  return (h % 12 === 0 ? 12 : h % 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? "\u00a0AM" : "\u00a0PM");
 }
-function horaHoras(fecha) {   // "07:00 horas (7:00 a. m.)"
-  return formatoHora(fecha) + " horas (" + momentoDelDia(fecha.getHours(), fecha.getMinutes()) + ")";
+function horaHoras(fecha) {   // "7:00 AM"
+  return momentoDelDia(fecha.getHours(), fecha.getMinutes());
 }
-// "Desde las 00:30 del 12 de enero de 2027" → "Desde las 00:30 horas (12:30 a. m.) del 12 de enero de 2027"
+// "Desde las 00:30 del 12 de enero de 2027" → "Desde las 12:30 AM del 12 de enero de 2027"
 function horaClara(texto) {
   return String(texto).replace(/(las )(\d{2}):(\d{2})(?! horas)/, function (t, las, h, m) {
-    return las + h + ":" + m + " horas (" + momentoDelDia(Number(h), Number(m)) + ")";
+    return las + momentoDelDia(Number(h), Number(m));
   });
 }
 // Decisión 235 (misma prueba): si una hora cambió, la nueva va primero y grande; la anterior, abajo y más chica,
 // con "ya no vale" (CA3 y R3 siguen mostrando las dos)
 function antesChicoHTML(texto) {
-  return '<p class="antes-chico"><del>Antes: ' + esc(texto) + "</del>. Esa hora ya no vale.</p>";
+  return '<p class="antes-chico"><del>Antes: ' + esc(horaClara(texto)) + "</del>. Esa hora ya no vale.</p>";
 }
 // Decisión 236 (Kathy: "falta una conclusión: como ya terminó sus pasos, espere a que sea atendido"): cuando todos los
 // pasos están marcados, la guía lo dice en Inicio y en Pasos, y el lector de pantalla lo anuncia al marcar el último.
@@ -355,7 +363,7 @@ function textoTermino(est) {
   if (llego || mismoDia(est.fechaCirugia, ahora())) return "Ya terminó todos sus pasos. Espere en la sala: enfermería le va a llamar.";
   const llegada = est.plan.find(esLlegada);
   const f = llegada ? llegada.fecha : est.fechaCirugia;
-  return "Ya terminó su preparación. Le esperamos el " + formatoDiaCompleto(f) + ", a las " + horaHoras(f) + ".";
+  return "Ya terminó su preparación. Le esperamos el " + formatoDiaCompleto(f) + ", a las " + horaHoras(f) + ", " + lugarLargo() + ".";
 }
 function terminoHTML(est) {
   const t = textoTermino(est);
@@ -376,10 +384,11 @@ function lugarHTML() {
     "<br>Región " + esc(d.region) + "<br>" + esc(e.recepcion) + "</p>";
 }
 
+// Decisión 248 (Kathy): el menú dice "Mi plan" (antes "Pasos") y el botón "Volver a mi plan" (antes "Volver a mis pasos").
 // Decisión 232 y 239 (Kathy: "en cada pestaña debería aparecer volver a mis pasos"): en Inicio (abajo), Acompañante y
 // Pedir ayuda. Quien abre el enlace del plan como acompañante ve "Ver los pasos"
 function volverPasosHTML() {
-  return '<p><a class="boton ancho secundario volver-pasos" id="volver-pasos" href="#plan">' + (entroComoAcompanante() ? "Ver los pasos" : "Volver a mis pasos") + "</a></p>";
+  return '<p><a class="boton ancho secundario volver-pasos" id="volver-pasos" href="#plan">' + (entroComoAcompanante() ? "Ver los pasos" : "Volver a mi plan") + "</a></p>";
 }
 // Decisión 240: si la guía se abrió con el enlace del plan (el que llega por WhatsApp), quien la ve es el acompañante
 function entroComoAcompanante() {
@@ -396,6 +405,14 @@ function lugarCorto() {   // "En Centro Médico Aurora Providencia (ficticio), p
   const e = datos.establecimiento;
   const piso = String(e.recepcion || "").split(",")[0].trim();
   return "en " + e.nombre + (piso ? ", " + piso.charAt(0).toLowerCase() + piso.slice(1) : "");
+}
+// Decisión 250 (Kathy: "acá tienes que colocar además el centro… con la dirección, presentarse en primer piso"):
+// en "Todo mi plan" y en "¡Listo!" la fecha va con el centro, la dirección y dónde presentarse
+function lugarLargo() {   // "en Centro Médico Aurora Providencia (ficticio), Avenida Ficticia 1234, Providencia. Preséntese en el piso 1, mesón de admisión"
+  const e = datos.establecimiento;
+  const d = direccionN231(e.direccion, datos.listas);
+  const rec = String(e.recepcion || "");
+  return "en " + e.nombre + ", " + d.calle + ", " + d.comuna + (rec ? ". Preséntese en el " + rec.charAt(0).toLowerCase() + rec.slice(1) : "");
 }
 function procedimientoHTML(est) {
   const esp = datos.listas.especialidad[String(est.procedimiento.especialidad_codigo)];
@@ -427,13 +444,13 @@ function textoPlanSMS(est) {
   // Decisión 155: con el enlace de pacientes, el mensaje avisa que es una prueba (para no asustar a un familiar real)
   let t = (soloPaciente() ? "ESTO ES UNA PRUEBA de una app, los datos son inventados.\n" : "") +
     "Hola" + (ac.nombre ? " " + ac.nombre : "") + ". " + (nombre ? "Soy " + nombre + ". " : "") +
-    "Este es mi plan para " + palabraPaciente(est).la + ": " + est.procedimiento.nombre + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + ".\n" +
+    "Este es mi plan para " + palabraPaciente(est).la + ": " + est.procedimiento.nombre + ", " + textoCirugiaMin(est.fechaCirugia) + ".\n" +
     "Lugar: " + datos.establecimiento.nombre + ", " + d.calle + ", " + d.comuna + ".\n";
   // Decisión 159: si cambió la fecha u hora, el mensaje lo dice al comienzo, con el antes y el ahora
   if (est.fechaOriginal && est.fechaOriginal.getTime() !== est.fechaCirugia.getTime()) {
     const mismoDiaMsg = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
-    t = t.replace("Hola", "⚠️ CAMBIÓ LA " + (mismoDiaMsg ? "HORA" : "FECHA") + " DE MI " + palabraPaciente(est).n.toUpperCase() + ". Ahora es " + textoCirugia(est.fechaCirugia).toLowerCase() +
-      ". Antes era " + textoCirugia(est.fechaOriginal).toLowerCase() + ".\nHola");
+    t = t.replace("Hola", "⚠️ CAMBIÓ LA " + (mismoDiaMsg ? "HORA" : "FECHA") + " DE MI " + palabraPaciente(est).n.toUpperCase() + ". Ahora es " + textoCirugiaMin(est.fechaCirugia) +
+      ". Antes era " + textoCirugiaMin(est.fechaOriginal) + ".\nHola");
   }
   // Decisión 158 (Kathy: "debería mandar la preparación completa y lo que está realizado y lo que no"): el mensaje lleva el plan completo,
   // en orden, marcando qué está realizado y qué está pendiente, para que el acompañante vea toda la preparación.
@@ -660,8 +677,8 @@ function avisoCambioHTML(est, enPlan) {
   // Decisión 235: la hora nueva primero y destacada; la anterior abajo, más chica, con "ya no vale"
   // En Inicio ("corto") el aviso lleva la fecha completa, y el recuadro de abajo ya no la repite (decisión 238, espacio para R2)
   const ahoraTxt = enPlan === "corto" ? esc(formatoDiaCompleto(est.fechaCirugia) + ", " + horaHoras(est.fechaCirugia)) :
-    mismoDia ? "a las " + horaHoras(est.fechaCirugia) : esc(textoCirugia(est.fechaCirugia).toLowerCase());
-  const antesTxt = mismoDia ? "a las " + formatoHora(est.fechaOriginal) : esc(formatoDiaCompleto(est.fechaOriginal) + ", a las " + formatoHora(est.fechaOriginal));
+    mismoDia ? "a las " + horaHoras(est.fechaCirugia) : esc(textoCirugiaMin(est.fechaCirugia));
+  const antesTxt = mismoDia ? "a las " + horaHoras(est.fechaOriginal) : esc(formatoDiaCompleto(est.fechaOriginal) + ", a las " + horaHoras(est.fechaOriginal));
   return '<div class="alerta aviso-corto" role="alert"><p><strong>Su ' + palabraPaciente(est).n + ' cambió de ' + (mismoDia ? "hora" : "fecha") + (enPlan === "corto" ? ". Ahora: " : ". Ahora es ") +
     ahoraTxt + ".</strong> " + '<span class="antes-chico">Antes era ' + antesTxt + ": ya no vale.</span>" +
     avisoPasosDesmarcadosHTML(est, true) + (enPlan === true ? "" : ' <a href="#plan">Ver qué cambió</a>') + "</p></div>";
@@ -715,7 +732,7 @@ function pantallaInicio(est) {
       (conf === "confirmo" ? "<p><strong>Su " + palabraPaciente(est).n + " se cambió.</strong>" + fraseMed + "</p>"
         : "<p><strong>Enfermería le propone una nueva fecha para " + palabraPaciente(est).su + ".</strong>" + fraseMed + "</p>") +
       (porMed && med && !med.hecho ? "<p><strong>Suspenda el medicamento " + esc(horaClara(med.cuando.charAt(0).toLowerCase() + med.cuando.slice(1))) + ".</strong></p>" : "") +
-      "<p><strong>" + (conf === "confirmo" ? "La nueva fecha de " + palabraPaciente(est).su + " es " : "Nueva fecha propuesta: ") + esc(textoCirugia(est.fechaCirugia).toLowerCase()) + ".</strong> Antes era " + esc(textoCirugia(est.fechaOriginal).toLowerCase()) + ".</p>" +
+      "<p><strong>" + (conf === "confirmo" ? "La nueva fecha de " + palabraPaciente(est).su + " es " : "Nueva fecha propuesta: ") + esc(textoCirugiaMin(est.fechaCirugia)) + ".</strong> Antes era " + esc(textoCirugiaMin(est.fechaOriginal)) + ".</p>" +
       (conf === "pendiente" ? '<p>¿Puede venir ese día?</p><div class="botones"><button type="button" data-conf-reprog="' + id + '" data-estado="confirmo" data-quien="paciente en su guía">Sí, confirmo la nueva fecha</button>' +
         '<button type="button" class="secundario" data-conf-reprog="' + id + '" data-estado="no-acepta" data-quien="paciente en su guía">No puedo ese día</button></div>' : "") +
       (conf === "no-acepta" ? "<p>Usted nos dijo que no puede ese día. Enfermería le llamará para buscar otra fecha.</p>" : "") +
@@ -730,7 +747,7 @@ function pantallaInicio(est) {
     // Si el nombre ya empieza con la palabra ("Cirugía de vesícula…"), no se repite "Su cirugía es:" (ahorra una línea, R2)
     '<p class="cirugia-top">' + (est.procedimiento.nombre.toLowerCase().indexOf(palabraPaciente(est).n) === 0 ? "" : "Su " + palabraPaciente(est).n + " es: ") +
     "<strong>" + esc(est.procedimiento.nombre) + "</strong><br>" +
-    // Decisión 238: la fecha más corta ("Jueves 14 de enero de 2027, 09:30 horas (9:30 a. m.)") para que quepa el lugar;
+    // Decisión 238: la fecha más corta ("Jueves 14 de enero de 2027, 9:30 AM") para que quepa el lugar;
     // si cambió, la fecha nueva ya está en el aviso de arriba y aquí no se repite
     (cambioHora ? "" : esc(fechaCortaPaciente(est.fechaCirugia)) + ", ") +
     // Decisión 238 (Kathy: "debe decir el lugar en donde será la intervención"): el lugar va aquí mismo
@@ -739,13 +756,10 @@ function pantallaInicio(est) {
     // Decisión 81: se abre ahí mismo y muestra la dirección (antes era un botón que bajaba a otra tarjeta y en la primera visita no hacía nada)
     '<details class="donde"><summary>' + palabraPaciente(est).donde + '</summary><div class="donde-detalle">' + lugarHTML() + "</div></details>";
   // Primer paso: pedir los datos del acompañante si todavía no hay teléfono
-  if (!acompanante(est.paciente).telefono && !recuperar("ac-despues-" + est.paciente.id, false)) {
-    // Decisión 160 (Kathy, revisión como adulto mayor): el formulario va primero; los datos de la intervención quedan
-    // plegados debajo (antes el formulario empezaba como a pantalla y media hacia abajo)
-    return html + formAcompanante(est, true) +
-      '<details class="como datos-primera"><summary>Ver los datos de ' + palabraPaciente(est).su + '</summary>' + cirugiaTop + datosIntervencion +
-      "<p>Revise que sean correctos. Si algo está mal, pida ayuda.</p>" + misDatosHTML(est) + "</details>";
-  }
+  // Decisión 251 (sin "Lo completo después", decisión 247): el siguiente paso va primero y, justo debajo, la tarjeta
+  // "Antes de empezar: sus datos de contacto" mientras falte el teléfono del acompañante (antes, decisión 160, el formulario
+  // tapaba el paso). Así R2 se cumple aunque no haya llenado los datos, y enfermería igual los pide.
+  const faltanDatos = !acompanante(est.paciente).telefono && !recuperar("ac-despues-" + est.paciente.id, false);
 
   // Decisión 220 (R2): si arriba hay un aviso, "¿Cómo se usa esta guía?" baja a después del paso, para que la fecha del paso
   // se siga viendo en la primera pantalla del celular (sin aviso queda donde estaba)
@@ -814,6 +828,7 @@ function pantallaInicio(est) {
   }
 
   html += seccionLlegada;
+  if (faltanDatos) html += formAcompanante(est, true);
   if (conAviso) html += comoUsarHTML();
   html += tardes.filter(function (p) { return p.marcadoTarde.estado === "tarde"; }).map(function (p) { return preguntaTardeHTML(est, p.id); }).join("");
   // Decisión 101 (Kathy): la ayuda va justo después del paso, no al final de la pantalla
@@ -852,7 +867,7 @@ function pantallaPlan(est) {
   const porEnf = recuperar("por-enf-" + est.paciente.id, {});
   // Decisión 182 (Kathy: "esto debe ir al principio, que la cirugía cambió"): el aviso de cambio también va arriba en "Pasos"
   let html = '<h1 tabindex="-1">Todo mi plan</h1>' + avisoNoRealizadaHTML(est) + avisoCambioHTML(est, true) +
-    '<p class="cirugia"><strong>Su ' + palabraPaciente(est).n + ':</strong> ' + esc(est.procedimiento.nombre) + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + "</p>";
+    '<p class="cirugia"><strong>Su ' + palabraPaciente(est).n + ':</strong> ' + esc(est.procedimiento.nombre) + ", " + textoCirugiaMin(est.fechaCirugia) + ", " + esc(lugarLargo()) + ".</p>";
   if (intervencionNoRealizada(est)) return html;   // decisión 216
   html += terminoHTML(est) + "<p>Marque cada paso cuando lo haya hecho.</p>";
   let diaActual = "";
@@ -947,7 +962,7 @@ function formAcompanante(est, primeraVez) {
   const a = acompanante(est.paciente);
   return (primeraVez
       ? '<section class="tarjeta principal" aria-labelledby="titulo-ac"><h2 id="titulo-ac"><span class="icono" aria-hidden="true">📞</span> Antes de empezar: sus datos de contacto</h2>' +
-        "<p>Así enfermería puede llamarle si es necesario. Si prefiere, puede completarlo después.</p>"
+        "<p>Así enfermería puede llamarle si es necesario.</p>"
       : "<h2>Datos del paciente y su acompañante</h2><p>Así enfermería sabe a quién llamar si lo necesita.</p>") +
     '<form id="form-acompanante" novalidate' + (primeraVez ? ' data-primera="si"' : "") + ">" +
     '<fieldset class="grupo-datos"><legend>' + (primeraVez ? "1. Sus datos" : "Paciente") + "</legend>" +
@@ -964,7 +979,7 @@ function formAcompanante(est, primeraVez) {
     "</fieldset>" +
     '<p id="ac-estado" role="status" class="error"></p>' +
     '<p><button type="submit" class="ancho">Guardar datos</button></p>' +
-    (primeraVez ? '<p><button type="button" class="secundario ancho" id="ac-despues">Lo completo después</button></p>' : "") +
+    // Decisión 247 (Kathy: "elimina el botón de lo completo después, genera ruido extra"): sin ese botón; "Mi plan" sigue en el menú
     "</form>" + (primeraVez ? "</section>" : "");
 }
 
@@ -991,7 +1006,7 @@ function pantallaAyuda(est) {
   if (pedido && llamadoEnf && new Date(llamadoEnf) >= new Date(pedido.hora)) {
     // Decisión 219 (revisión del paciente, falla 4): si enfermería ya registró la llamada, no se sigue diciendo "Le llamarán pronto"
     const fl = new Date(llamadoEnf);
-    html += '<p class="confirmado" role="status"><strong>✔ Enfermería registró que le llamó</strong> a las ' + formatoHora(fl) + " del " + formatoDia(fl) + ".</p>" +
+    html += '<p class="confirmado" role="status"><strong>✔ Enfermería registró que le llamó</strong> a las ' + horaHoras(fl) + " del " + formatoDia(fl) + ".</p>" +
       (pedido.duda ? "<p><strong>Su duda:</strong> " + esc(pedido.duda) + "</p>" : "") +
       '<p><button type="button" class="secundario ancho" id="cancelar-ayuda">Necesito que me llamen de nuevo</button></p>';
   } else if (pedido) {
@@ -1549,8 +1564,8 @@ function reprogramadasHTML(lista) {
     const cambiados = n.est.plan.filter(function (x) { return x.cambio; }).length;
     return '<li class="paso" id="rep-' + esc(p.id) + '" tabindex="-1">' +
       '<p class="titulo">' + esc(p.id) + nombrePaciente(p) + " · " + esc(n.est.procedimiento.nombre) + "</p>" +
-      "<p><strong>Ahora:</strong> " + esc(textoCirugia(n.est.fechaCirugia).toLowerCase()) + "</p>" +
-      "<p><del>Antes: " + esc(textoCirugia(n.est.fechaOriginal).toLowerCase()) + "</del></p>" +
+      "<p><strong>Ahora:</strong> " + esc(textoCirugiaMin(n.est.fechaCirugia)) + "</p>" +
+      "<p><del>Antes: " + esc(textoCirugiaMin(n.est.fechaOriginal)) + "</del></p>" +
       "<p><strong>Motivo:</strong> " + esc(c.motivo || "Sin motivo registrado") + "</p>" +
       motivoMedicoHTML(p.id) +
       (porEnf && c.desde ? "<p><strong>Suspende el medicamento desde:</strong> " + esc(textoCirugia(fechaDesdeISO(c.desde)).replace(/^El /, "el ")) + "</p>" : "") +
@@ -2278,7 +2293,7 @@ function tarjetaAgenda(n, momento) {
     '<p class="titulo"><span class="hora">' + formatoHora(n.est.fechaCirugia) + "</span> · " + esc(p.id) + nombrePaciente(p) + " · " + esc(n.est.procedimiento.nombre) + "</p>" +
     "<p>" + etiquetas.join(" ") + "</p>" +
     (esReprogramada(n.est) ? '<p class="confirmado"><strong>Reprogramada por enfermería</strong> (' + esc((n.est.cambio.motivo || "sin motivo registrado").charAt(0).toLowerCase() + (n.est.cambio.motivo || "sin motivo registrado").slice(1)) + '). Antes: ' +
-      esc(textoCirugia(n.est.fechaOriginal).toLowerCase()) + '.</p><p><button type="button" class="secundario" data-deshacer-reprog="' + esc(p.id) + '">Deshacer reprogramación</button></p>' : "") +
+      esc(textoCirugiaMin(n.est.fechaOriginal)) + '.</p><p><button type="button" class="secundario" data-deshacer-reprog="' + esc(p.id) + '">Deshacer reprogramación</button></p>' : "") +
     '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>";   // decisión 200
 
   if (n.pidio) {
@@ -2518,7 +2533,6 @@ function mostrarPantalla() {
 
   document.body.classList.toggle("vista-enfermera", ruta === "enfermera");
   document.documentElement.classList.toggle("vista-enfermera", ruta === "enfermera");   // enfermería: diseño para computador
-  if (window.actualizarAltoContraste) window.actualizarAltoContraste();   // decisión 226: solo en enfermería
   if (ruta === "enfermera") {
     pintar(sesionEnfermeria() ? pantallaEnfermera() : pantallaLoginEnfermeria());
   } else if (!paciente && pacienteEnClave) {
@@ -2583,7 +2597,7 @@ main.addEventListener("submit", function (e) {
     const id = recuperar("paciente");
     const campoNombre = document.getElementById("pac-nombre");
     const estadoForm = document.getElementById("ac-estado");
-    // La primera vez se piden todos los datos (si no, está "Lo completo después")
+    // La primera vez se piden todos los datos (decisión 247: ya no hay "Lo completo después")
     if (e.target.getAttribute("data-primera") === "si") {
       const faltan = [["pac-nombre", "su nombre completo"], ["pac-telefono", "su teléfono"], ["ac-nombre", "el nombre de su acompañante"],
         ["ac-parentesco", "el parentesco"], ["ac-telefono", "el teléfono de su acompañante"]].filter(function (c) {
@@ -3165,12 +3179,6 @@ main.addEventListener("click", function (e) {
     if (location.hash === "#como-usar") location.hash = "#inicio"; else mostrarYEnfocar();
     return;
   }
-  if (b.id === "ac-despues") {
-    guardar("ac-despues-" + codigo, true);
-    mostrar();
-    const t = document.getElementById("titulo-sig") || main.querySelector("h1");
-    t.setAttribute("tabindex", "-1"); t.focus();
-  }
 });
 
 /* ---------- 8. Arranque ---------- */
@@ -3395,39 +3403,8 @@ main.addEventListener("click", function (e) {
   window.speechSynthesis.speak(voz);
 });
 
-// Decisión 105 (Kathy): opción de "Alto contraste", con los colores institucionales de UC CHRISTUS (morado del logo).
-// Se guarda en este navegador. El botón va al pie de las pantallas de enfermería.
-// Decisión 226 (Kathy, después de la prueba: "elimina el botón alto contraste, genera distracción"): la guía del paciente y
-// del acompañante ya no lo muestra y siempre usa los colores normales (que cumplen WCAG AA), aunque alguien lo hubiera
-// activado antes en este navegador. En enfermería sigue igual.
-(function () {
-  const pie = document.querySelector(".pie");
-  if (!pie) return;
-  const boton = document.createElement("button");
-  boton.type = "button";
-  boton.id = "alto-contraste";
-  boton.className = "secundario";
-  function aplicar(activo) {
-    document.documentElement.classList.toggle("alto-contraste", activo);
-    boton.setAttribute("aria-pressed", activo ? "true" : "false");
-    boton.textContent = "Alto contraste: " + (activo ? "activado" : "desactivado");
-  }
-  const p = document.createElement("p");
-  window.actualizarAltoContraste = function () {
-    const enf = document.body.classList.contains("vista-enfermera");
-    p.hidden = !enf;
-    aplicar(enf && recuperar("alto-contraste", false) === true);
-  };
-  window.actualizarAltoContraste();
-  boton.addEventListener("click", function () {
-    const activo = boton.getAttribute("aria-pressed") !== "true";
-    guardar("alto-contraste", activo);
-    aplicar(activo);
-    decir(activo ? "Alto contraste activado." : "Alto contraste desactivado.");
-  });
-  p.appendChild(boton);
-  pie.insertBefore(p, pie.firstChild);
-})();
+// Decisiones 105, 117, 223 y 226: el botón "Alto contraste" se quitó del todo (decisión 246, Kathy: "genera distracción").
+// Toda la app usa los colores normales, que cumplen WCAG 2.1 AA, aunque alguien lo hubiera activado antes.
 
 // Decisión 106 (Kathy: "falta un botón de volver a inicio"): en la demostración, enlace a la portada
 // ("Soy paciente / Soy profesional de la salud"). Solo aparece si se entró por la portada; la app real no lo muestra.
