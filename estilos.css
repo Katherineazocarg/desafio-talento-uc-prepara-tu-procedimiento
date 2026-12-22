@@ -491,3 +491,18 @@ html.alto-contraste button.como-enlace { background: none; color: var(--principa
   nav ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   nav a { overflow-wrap: break-word; hyphens: manual; line-height: 1.15; }
 }
+
+/* Decisión 188 (Kathy: "también compacta en lo posible"): encabezado en menos alto. "Prototipo con datos ficticios" va
+   arriba del nombre o al lado, y el menú queda en una sola fila de 4 cuando cabe; los botones siguen de 44 px */
+.cabecera { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .6rem; }
+.cabecera .marca { order: 1; }
+.cabecera .logo { order: 2; margin: 0; }
+.cabecera nav { order: 3; flex-basis: 100%; }
+/* El mínimo va en rem: con el texto al 200 % cada botón pide el doble de ancho y el menú vuelve a 2 × 2 sin salirse */
+nav ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.4rem), 1fr)); gap: .25rem; }
+nav a { font-size: .85rem; padding: .1rem .15rem; hyphens: manual; }
+/* Decisión 189: pantalla "Cómo se usa esta guía" */
+.como-usar-pasos { font-size: 1.15rem; padding-left: 1.6rem; margin: .5rem 0 1rem; }
+.como-usar-pasos li { margin: .6rem 0; }
+.como-usar-enlace { margin: -.4rem 0 .4rem; }
+.como-usar-enlace a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }

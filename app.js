@@ -468,7 +468,7 @@ function pantallaCodigo(error) {
   document.getElementById("menu").hidden = true;
   return '<h1 tabindex="-1">Le damos la bienvenida</h1>' +
     // Decisión 185 (Kathy: "colocaría las tres frases"): la bienvenida explica cómo se usa la guía con sus tres frases
-    '<ul class="como-usar-lista">' + FRASES_COMO_USAR + "</ul>" +
+    '<p class="acompana">Esta guía le dice, paso a paso, qué hacer para prepararse antes de su procedimiento.</p>' +
     '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong></p>' +
     "<p>Para empezar, escriba su número de Historia Clínica. Está en el papel que le entregaron en la consulta.</p>" +
     '<form id="form-codigo" novalidate>' +
@@ -488,9 +488,9 @@ function pantallaCodigo(error) {
 // (en modo demostración, la hora simulada). Se actualiza cada 30 segundos sin avisar al lector de pantalla.
 function textoHoy() {
   const a = ahora();
-  // Decisión 166 (Kathy: "déjalo descrito en la simulación"): si la fecha y la hora son simuladas, se dice en la misma línea
-  const simulada = recuperar("ahora-demo", null) ? " (fecha y hora simuladas para " + (window.MODO_PRUEBA ? "esta prueba" : "la demostración") + ")" : "";
-  return "Hoy es " + formatoDiaCompleto(a) + " y son las " + formatoHora(a) + " horas" + simulada + ".";
+  // Decisión 187 (Kathy: "quizás omite que esa fecha y hora son simuladas"): ya no se agrega "(fecha y hora simuladas…)"
+  // (decisión 166); el aviso de prueba o demostración ya dice que los datos son inventados
+  return "Hoy es " + formatoDiaCompleto(a) + " y son las " + formatoHora(a) + " horas.";
 }
 setInterval(function () {
   const e = document.querySelector(".fecha-hoy");
@@ -503,13 +503,12 @@ function avisoCambioHTML(est, enPlan) {
   const cambiados = est.plan.filter(function (p) { return p.cambio; }).length;
   if (!cambiados || esReprogramada(est)) return "";
   const mismoDia = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
-  // Decisión 184: en Inicio el aviso es corto, porque justo debajo va "Su intervención es…" con la fecha y hora nuevas
-  if (enPlan === "corto") return '<div class="alerta aviso-corto" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ".</strong> Antes era " +
-    (mismoDia ? "a las " + formatoHora(est.fechaOriginal) + " horas" : esc(textoCirugia(est.fechaOriginal).toLowerCase())) + '. <a href="#plan">Ver qué cambió</a></p></div>';
-  return '<div class="alerta" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ". Ahora es " +
-    esc(textoCirugia(est.fechaCirugia).toLowerCase()) + ".</strong></p>" +
-    "<p>Antes era " + (mismoDia ? "a las " + formatoHora(est.fechaOriginal) + " horas" : esc(textoCirugia(est.fechaOriginal).toLowerCase())) +
-    (enPlan ? ". Cada paso que cambió muestra tachada la hora de antes.</p></div>" : '. <a href="#plan">Ver qué cambió</a></p></div>');
+  // Decisión 186 (Kathy: "hazla más compacta"): un solo renglón con la hora nueva y la de antes (CA3), igual en Inicio,
+  // Pasos y Acompañante. Si cambió el día, se escriben las dos fechas completas.
+  const ahoraTxt = mismoDia ? "a las " + formatoHora(est.fechaCirugia) + " horas" : esc(textoCirugia(est.fechaCirugia).toLowerCase());
+  const antesTxt = mismoDia ? "a las " + formatoHora(est.fechaOriginal) : esc(textoCirugia(est.fechaOriginal).toLowerCase());
+  return '<div class="alerta aviso-corto" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ":</strong> ahora " +
+    ahoraTxt + " (antes " + antesTxt + ")." + (enPlan === true ? "" : ' <a href="#plan">Ver qué cambió</a>') + "</p></div>";
 }
 // Decisión 185 (Kathy: "quizás el comienzo debería ser más explicativo para un adulto mayor" y "colocaría las tres frases"):
 // tres frases de cómo se usa la guía. Se ven abiertas en la bienvenida (pantalla del número); en Inicio quedan plegadas en una
@@ -518,8 +517,17 @@ function avisoCambioHTML(est, enPlan) {
 const FRASES_COMO_USAR = "<li>Aquí verá, uno por uno, los pasos para prepararse para su intervención.</li>" +
   "<li>Cuando haga un paso, toque «Ya lo hice» y le mostraremos el siguiente.</li>" +
   "<li>Si tiene dudas, toque «Pedir ayuda».</li>";
+// Decisión 189 (Kathy: "quizás debería ir una pantalla completa del uso de la aplicación"): al entrar, antes de Inicio,
+// una pantalla con las tres frases y un botón para seguir. Sale la primera vez en este navegador y se puede volver a ver
+// desde Inicio, en "¿Cómo se usa esta guía?"
+function pantallaComoUsar() {
+  return '<h1 tabindex="-1">Cómo se usa esta guía</h1>' +
+    '<ol class="como-usar-pasos">' + FRASES_COMO_USAR + "</ol>" +
+    '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong></p>' +
+    '<p><button type="button" class="ancho" id="entendido-uso">Entendido, ver mi plan</button></p>';
+}
 function comoUsarHTML() {
-  return '<details class="como como-usar"><summary>¿Cómo se usa esta guía?</summary><ul>' + FRASES_COMO_USAR + "</ul></details>";
+  return '<p class="como-usar-enlace"><a href="#como-usar">¿Cómo se usa esta guía?</a></p>';
 }
 function pantallaInicio(est) {
   const sig = siguientePaso(est.plan);
@@ -1783,7 +1791,7 @@ function soloPaciente() {
 }
 
 /* ---------- 6. Navegar entre pantallas ---------- */
-const TITULOS = { inicio: "Mi siguiente paso", plan: "Todo mi plan", simple: "Vista para acompañante", ayuda: "Pedir ayuda", enfermera: "Enfermería" };
+const TITULOS = { "como-usar": "Cómo se usa esta guía", inicio: "Mi siguiente paso", plan: "Todo mi plan", simple: "Vista para acompañante", ayuda: "Pedir ayuda", enfermera: "Enfermería" };
 
 /* ---------- Login SIMULADO (decisión 107, elegido por Kathy) ----------
    Sin servidor no hay seguridad real: todo se descarga al navegador. Esto muestra cómo sería el ingreso.
@@ -1925,6 +1933,7 @@ function mostrarPantalla() {
     if (ruta === "plan") pintar(pantallaPlan(est));
     else if (ruta === "simple") pintar(pantallaSimple(est));
     else if (ruta === "ayuda") pintar(pantallaAyuda(est));
+    else if (ruta === "como-usar" || !recuperar("uso-visto-" + paciente.id, false)) pintar(pantallaComoUsar());
     else pintar(pantallaInicio(est));
   }
 
@@ -2433,6 +2442,11 @@ main.addEventListener("click", function (e) {
     guardar("visto-enf-" + recuperar("paciente"), ahora().toISOString());
     mostrar();
     const t = main.querySelector("h1"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); }
+  }
+  if (b.id === "entendido-uso") {
+    guardar("uso-visto-" + recuperar("paciente"), true);
+    if (location.hash === "#como-usar") location.hash = "#inicio"; else mostrarYEnfocar();
+    return;
   }
   if (b.id === "ac-despues") {
     guardar("ac-despues-" + codigo, true);
