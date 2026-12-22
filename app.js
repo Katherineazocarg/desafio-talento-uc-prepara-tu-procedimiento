@@ -105,11 +105,15 @@ const FORMA_DATOS = [
   ["limpieza-", function (x) { return camposOk(x, { estado: ES_TEXTO, hora: ES_FECHA }); }],   // decisión 138
   ["motivo-medico-", function (x) { return camposOk(x, { texto: ES_TEXTO, medico: ES_TEXTO, hora: ES_FECHA }) && ES_TEXTO(x.texto); }],   // decisión 137
   ["atraso-", function (x) { return camposOk(x, { hora: ES_FECHA, min: function (n) { return typeof n === "number" && n >= 0 && n <= 1440; } }); }],
+  ["bitacora-", function (x) { return Array.isArray(x) && x.length <= 300 && x.every(function (e) { return camposOk(e, { hora: ES_FECHA, texto: ES_TEXTO }) && ES_FECHA(e.hora) && ES_TEXTO(e.texto); }); }],
   ["cambio-", function (x) { return camposOk(x, { nuevo_inicio: ES_FECHA, motivo: ES_TEXTO, por: ES_TEXTO, desde: ES_TEXTO, confirmacion: ES_TEXTO, paciente_id: ES_TEXTO }) && ES_FECHA(x.nuevo_inicio); }],
   ["conf-ayuno-", function (x) { return camposOk(x, { quien: ES_TEXTO, nombre: ES_TEXTO, parentesco: ES_TEXTO, esta: ES_TEXTO, desde: ES_TEXTO, hora: ES_FECHA }); }],   // decisión 175
   ["conf-med-", function (x) { return camposOk(x, { quien: ES_TEXTO, nombre: ES_TEXTO, parentesco: ES_TEXTO, desde: ES_TEXTO, hora: ES_FECHA }); }],
   ["contacto-", function (x) { return camposOk(x, { estado: ES_TEXTO, hora: ES_FECHA }); }],
+  ["no-se-realiza-", function (x) { return camposOk(x, { motivo: ES_TEXTO, detalle: ES_TEXTO, hora: ES_FECHA }); }],   // decisión 212
   ["ingreso-", function (x) { return camposOk(x, { estado: ES_TEXTO, motivo: ES_TEXTO, hora: ES_FECHA }); }],
+  // Decisión 220: pasos muy importantes marcados más de 1 hora tarde ({ idPaso: { hora, estado: "pregunta" | "tarde" } })
+  ["tarde-", function (x) { return ES_OBJETO(x) && Object.keys(x).length <= 50 && Object.keys(x).every(function (k) { return camposOk(x[k], { hora: ES_FECHA, estado: function (e) { return e === "pregunta" || e === "tarde"; } }) && ES_FECHA(x[k].hora); }); }],
   ["por-enf-", function (x) { return ES_OBJETO(x) && Object.keys(x).length <= 50 && Object.keys(x).every(function (k) { return camposOk(x[k], { detalle: ES_TEXTO, hora: ES_FECHA }); }); }]
 ];
 function formaDe(clave) {
@@ -192,10 +196,48 @@ function registrarPorEnfermeria(idPaciente, idPaso, detalle) {
   const m = recuperar("por-enf-" + idPaciente, {});
   m[idPaso] = { detalle: detalle, hora: ahora().toISOString() };
   guardar("por-enf-" + idPaciente, m);
+  quitarTarde(idPaciente, idPaso);   // decisión 220: enfermería ya confirmó por teléfono
+}
+// Decisión 220 (revisión del paciente como jurado, falla 1): si el paciente marca un paso muy importante más de 1 hora
+// después de su hora, la guía pregunta "¿Desde cuándo?". Mientras no diga "Desde la hora indicada", o si dice
+// "Después, o no recuerdo", enfermería sigue viendo la alerta ("Lo marcó tarde: confirmar desde cuándo").
+// No cambia los datos de ejemplo ni la regla R7 (CA7 queda igual): es una clave aparte, tarde-<id>.
+const UNA_HORA = 3600000;
+function marcaTardia(paso, momento) { return !!paso && paso.critico && !esLlegada(paso) && momento - paso.fecha > UNA_HORA; }
+function quitarTarde(idPaciente, idPaso) {
+  const t = recuperar("tarde-" + idPaciente, null);
+  if (t && t[idPaso]) { delete t[idPaso]; if (Object.keys(t).length) guardar("tarde-" + idPaciente, t); else almacen.removeItem("tarde-" + idPaciente); }
+}
+function ponerTarde(idPaciente, idPaso, estado) {
+  const t = recuperar("tarde-" + idPaciente, {});
+  t[idPaso] = { hora: (t[idPaso] && t[idPaso].hora) || ahora().toISOString(), estado: estado };
+  guardar("tarde-" + idPaciente, t);
+}
+function pasosMarcadosTarde(est) {
+  const t = recuperar("tarde-" + est.paciente.id, {});
+  return est.plan.filter(function (p) { return p.hecho && t[p.id]; }).map(function (p) { return Object.assign({}, p, { marcadoTarde: t[p.id] }); });
+}
+// Lo que ve el paciente: la pregunta (con dos botones) o, si ya respondió "Después", que enfermería le llamará
+function preguntaTardeHTML(est, soloPaso) {
+  return pasosMarcadosTarde(est).filter(function (p) { return !soloPaso || p.id === soloPaso; }).map(function (p) {
+    const id = esc(p.id);
+    if (p.marcadoTarde.estado === "tarde") {
+      return '<p class="recordatorio-corto tarde-nota" id="tarde-nota-' + id + '" tabindex="-1"><strong>' + esc(p.titulo) + ":</strong> usted avisó que lo hizo después de la hora indicada, o que no recuerda. Enfermería le llamará para confirmar.</p>";
+    }
+    return '<div class="recordatorio pregunta-tarde" id="pregunta-tarde-' + id + '" tabindex="-1" role="group" aria-labelledby="pregunta-tarde-t-' + id + '">' +
+      '<p id="pregunta-tarde-t-' + id + '"><strong>Marcó «' + esc(p.titulo) + '». ¿Desde cuándo lo hizo?</strong></p>' +
+      "<p>La hora indicada era: " + esc(p.cuando.charAt(0).toLowerCase() + p.cuando.slice(1)) + ".</p>" +
+      '<div class="botones"><button type="button" data-tarde="a-tiempo" data-tarde-paso="' + id + '">Desde la hora indicada</button>' +
+      '<button type="button" class="secundario" data-tarde="despues" data-tarde-paso="' + id + '">Después, o no recuerdo</button></div></div>';
+  }).join("");
+}
+function lineaTardeHTML(f) {
+  return f.marcadoTarde ? '<li class="tarde-enf"><strong>Lo marcó tarde: confirmar desde cuándo.</strong> El paciente lo marcó el ' + fechaCorta(new Date(f.marcadoTarde.hora)) +
+    (f.marcadoTarde.estado === "tarde" ? " y dijo que lo hizo después de la hora indicada, o que no recuerda." : " y no ha dicho desde cuándo.") + "</li>" : "";
 }
 function marcarPaso(idPaciente, idPaso, hecho) {
   const paciente = pacientePorId(idPaciente);
-  if (!hecho) { const m = recuperar("por-enf-" + idPaciente, null); if (m && m[idPaso]) { delete m[idPaso]; guardar("por-enf-" + idPaciente, m); } }
+  if (!hecho) { const m = recuperar("por-enf-" + idPaciente, null); if (m && m[idPaso]) { delete m[idPaso]; guardar("por-enf-" + idPaciente, m); } quitarTarde(idPaciente, idPaso); }
   let marcados = recuperar("marcados-" + idPaciente, marcadosIniciales(paciente));
   marcados = marcados.filter(function (id) { return id !== idPaso; });
   if (hecho) marcados.push(idPaso);
@@ -467,9 +509,11 @@ function mostrarAplauso() {
 function pantallaCodigo(error) {
   document.getElementById("menu").hidden = true;
   return '<h1 tabindex="-1">Le damos la bienvenida</h1>' +
-    // Decisión 185 (Kathy: "colocaría las tres frases"): la bienvenida explica cómo se usa la guía con sus tres frases
-    '<p class="acompana">Esta guía le dice, paso a paso, qué hacer para prepararse antes de su procedimiento.</p>' +
-    '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong></p>' +
+    // Decisión 191 (Kathy: "me gustaba la otra bienvenida" y "quiero que conserves las dos pantallas"):
+    // vuelve la bienvenida de la v36 con sus dos recuadros; después sigue la pantalla "Cómo se usa esta guía" (189).
+    '<p class="acompana">Esta es una guía simple que le indica, paso a paso, qué hacer para prepararse antes de su procedimiento. ' +
+    "Le diremos el día y la hora de cada paso, y podrá marcar lo que ya hizo.</p>" +
+    '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong> Si tiene dudas, puede pedir ayuda a enfermería desde esta misma guía, con el botón "Pedir ayuda".</p>' +
     "<p>Para empezar, escriba su número de Historia Clínica. Está en el papel que le entregaron en la consulta.</p>" +
     '<form id="form-codigo" novalidate>' +
     '<label for="codigo">Número de Historia Clínica</label>' +
@@ -499,6 +543,29 @@ setInterval(function () {
 
 // 5b. Siguiente paso (R2) con recordatorio
 // Aviso de cambio de fecha u hora (decisiones 127 y 159), compacto para que el siguiente paso (R2) siga en la primera pantalla
+// Decisión 215 (2.ª revisión de enfermería, falla 3): si enfermería registró que no se presentó o que no se realizará,
+// la guía del paciente y del acompañante lo dice arriba, en vez de "Hoy es su intervención".
+function intervencionNoRealizada(est) {
+  const id = est.paciente.id; const nsr = recuperar("no-se-realiza-" + id, null); const ing = recuperar("ingreso-" + id, null);
+  if (nsr) return "no-se-realiza";
+  if (ing && ing.estado === "no") return "no-se-presento";
+  return "";
+}
+function avisoNoRealizadaHTML(est) {
+  const t = intervencionNoRealizada(est); if (!t) return "";
+  return '<div class="alerta aviso-no-realizada" role="status"><p><strong>' +
+    (t === "no-se-realiza" ? "Su intervención no se realizará." : "Su intervención del " + esc(formatoDiaCompleto(est.fechaCirugia)) +
+      ((recuperar("ingreso-" + est.paciente.id, null) || {}).antes ? " no se realizará en esa fecha." : " no se realizó.")) + "</strong> " +
+    (t === "no-se-realiza" ? (est.plan.some(esMedicamento) ? "Pregunte a su médico qué hacer con el medicamento que suspendió. " : "") + "Si tiene dudas, use el botón Pedir ayuda."
+      : "Enfermería le llamará para darle otra fecha. Cuando la tenga, aquí verá de nuevo sus pasos. " +
+        (medSuspendidoOVencido(est) ? "Pregunte a su médico qué hacer con el medicamento mientras espera la nueva fecha. " : "") + "Si tiene dudas, use el botón Pedir ayuda.") + "</p></div>";
+}
+// Decisión 221 (revisión v54, falla 1): si la intervención se posterga y el paciente ya suspendió el medicamento (o ya
+// debía hacerlo), solo se le dice que pregunte a su médico qué hacer; la guía no indica que lo retome ni que siga sin tomarlo
+function medSuspendidoOVencido(est) {
+  const med = est.plan.find(esMedicamento);
+  return !!med && (med.hecho || med.fecha <= ahora());
+}
 function avisoCambioHTML(est, enPlan) {
   const cambiados = est.plan.filter(function (p) { return p.cambio; }).length;
   if (!cambiados || esReprogramada(est)) return "";
@@ -508,7 +575,7 @@ function avisoCambioHTML(est, enPlan) {
   const ahoraTxt = mismoDia ? "a las " + formatoHora(est.fechaCirugia) + " horas" : esc(textoCirugia(est.fechaCirugia).toLowerCase());
   const antesTxt = mismoDia ? "a las " + formatoHora(est.fechaOriginal) : esc(textoCirugia(est.fechaOriginal).toLowerCase());
   return '<div class="alerta aviso-corto" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ":</strong> ahora " +
-    ahoraTxt + " (antes " + antesTxt + ")." + (enPlan === true ? "" : ' <a href="#plan">Ver qué cambió</a>') + "</p></div>";
+    ahoraTxt + " (antes " + antesTxt + ")." + avisoPasosDesmarcadosHTML(est, true) + (enPlan === true ? "" : ' <a href="#plan">Ver qué cambió</a>') + "</p></div>";
 }
 // Decisión 185 (Kathy: "quizás el comienzo debería ser más explicativo para un adulto mayor" y "colocaría las tres frases"):
 // tres frases de cómo se usa la guía. Se ven abiertas en la bienvenida (pantalla del número); en Inicio quedan plegadas en una
@@ -540,27 +607,34 @@ function pantallaInicio(est) {
     '<p class="fecha-hoy">' + esc(textoHoy()) + "</p>";
   // Decisión 159 (Kathy: "el cambio de la hora debería tirarlo arriba de una"): el aviso de cambio va arriba, apenas entra,
   // antes que todo lo demás (antes quedaba unas dos pantallas más abajo en el celular). Decisión 127: si es el mismo día dice "de hora".
-  html += avisoCambioHTML(est, "corto");
+  const largoSinAvisos = html.length;
+  html += avisoNoRealizadaHTML(est) + avisoCambioHTML(est, "corto");
+  // Decisión 220: si acaba de marcar tarde un paso muy importante, la pregunta "¿Desde cuándo?" va arriba
+  const tardes = intervencionNoRealizada(est) ? [] : pasosMarcadosTarde(est);
+  html += tardes.filter(function (p) { return p.marcadoTarde.estado === "pregunta"; }).map(function (p) { return preguntaTardeHTML(est, p.id); }).join("");
   if (esReprogramada(est)) {
     const med = est.plan.find(esMedicamento);
     const conf = confirmacionReprog(est.cambio);
+    // Decisión 216 (2.ª revisión, falla A): la frase del medicamento solo si ese fue el motivo (al reagendar por "No se presentó" no)
+    const porMed = /suspensión del medicamento/i.test(est.cambio.motivo || "");
+    const fraseMed = porMed ? " No se cumplió a tiempo la suspensión de su medicamento, que debía hacerse días antes de la intervención." : "";
     const id = esc(est.paciente.id);
     html += '<div class="alerta" role="alert">' +
-      (conf === "confirmo" ? "<p><strong>Su intervención se cambió.</strong> No se cumplió a tiempo la suspensión de su medicamento, que debía hacerse días antes de la intervención.</p>"
-        : "<p><strong>Enfermería le propone una nueva fecha para su intervención.</strong> No se cumplió a tiempo la suspensión de su medicamento, que debía hacerse días antes de la intervención.</p>") +
-      (med && !med.hecho ? "<p><strong>Suspenda el medicamento " + esc(med.cuando.charAt(0).toLowerCase() + med.cuando.slice(1)) + ".</strong></p>" : "") +
+      (conf === "confirmo" ? "<p><strong>Su intervención se cambió.</strong>" + fraseMed + "</p>"
+        : "<p><strong>Enfermería le propone una nueva fecha para su intervención.</strong>" + fraseMed + "</p>") +
+      (porMed && med && !med.hecho ? "<p><strong>Suspenda el medicamento " + esc(med.cuando.charAt(0).toLowerCase() + med.cuando.slice(1)) + ".</strong></p>" : "") +
       "<p><strong>" + (conf === "confirmo" ? "Su nueva intervención es " : "Nueva fecha propuesta: ") + esc(textoCirugia(est.fechaCirugia).toLowerCase()) + ".</strong> Antes era " + esc(textoCirugia(est.fechaOriginal).toLowerCase()) + ".</p>" +
       (conf === "pendiente" ? '<p>¿Puede venir ese día?</p><div class="botones"><button type="button" data-conf-reprog="' + id + '" data-estado="confirmo" data-quien="paciente en su guía">Sí, confirmo la nueva fecha</button>' +
         '<button type="button" class="secundario" data-conf-reprog="' + id + '" data-estado="no-acepta" data-quien="paciente en su guía">No puedo ese día</button></div>' : "") +
       (conf === "no-acepta" ? "<p>Usted nos dijo que no puede ese día. Enfermería le llamará para buscar otra fecha.</p>" : "") +
-      '<p>Revisamos todos sus pasos con la nueva fecha. <a href="#plan">Ver qué cambió</a></p></div>';
+      '<p>Revisamos todos sus pasos con la nueva fecha. <a href="#plan">Ver qué cambió</a></p>' + avisoPasosDesmarcadosHTML(est) + "</div>";
   }
   html += avisoEnfermeriaHTML(est);
   // Decisión 184 (Kathy: "esto debe ir arriba antes que el primer paso"): qué intervención es y cuándo va arriba, antes del paso.
   // Usa siempre la fecha vigente (est.fechaCirugia, ya con el cambio de hora si lo hay). El N.º de Historia Clínica y
   // con el N.º de Historia Clínica arriba (Kathy: "debería ir arriba"). "¿Dónde es mi intervención?" sigue abajo, para que la fecha del paso se vea sin bajar (R2)
   const cambioHora = est.plan.some(function (p) { return p.cambio; }) && !esReprogramada(est);
-  const cirugiaTop = (tipoId ? '<p class="ayuda hc-top">' + esc(tipoId) + ": " + esc(est.paciente.id) + "</p>" : "") +
+  const cirugiaTop = (tipoId ? '<p class="ayuda hc-top">' + esc(tipoId) + ': <span class="sin-corte">' + esc(est.paciente.id) + "</span></p>" : "") +
     '<p class="cirugia-top">Su intervención es: <strong>' + esc(est.procedimiento.nombre) + "</strong><br>" +
     (cambioHora ? "<strong>" + esc(textoCirugia(est.fechaCirugia)) + "</strong>" : esc(textoCirugia(est.fechaCirugia))) + "</p>";
   const datosIntervencion =
@@ -575,16 +649,31 @@ function pantallaInicio(est) {
       "<p>Revise que sean correctos. Si algo está mal, pida ayuda.</p>" + misDatosHTML(est) + "</details>";
   }
 
-  html += comoUsarHTML();
+  // Decisión 220 (R2): si arriba hay un aviso, "¿Cómo se usa esta guía?" baja a después del paso, para que la fecha del paso
+  // se siga viendo en la primera pantalla del celular (sin aviso queda donde estaba)
+  const conAviso = html.length > largoSinAvisos;
+  if (!conAviso) html += comoUsarHTML();
   html += cirugiaTop;
+  // Decisión 216 (2.ª revisión, falla B): sin fecha vigente no se muestran pasos, "Atrasado" ni "Deje de tomar el medicamento"
+  if (intervencionNoRealizada(est)) {
+    html += '<p><a class="boton ayuda-btn ancho" href="#ayuda">Tengo una duda o necesito ayuda</a></p>' +
+      '<details class="como"><summary>Ver mis datos</summary>' + misDatosHTML(est) + cambiarClaveHTML(est.paciente.id) + "</details>";
+    if (!window.MODO_PRUEBA) html += panelDemo(est);
+    return html;
+  }
 
   // El día de la intervención: el paciente avisa que llegó a admisión (simulado: no hay sistema real de admisión)
+  const ingresoSi = (recuperar("ingreso-" + est.paciente.id, null) || {}).estado === "si";   // decisión 216: ya ingresó, no se pregunta por la llegada
   const llego = recuperar("llegada-" + est.paciente.id, null);
   const esDiaIntervencion = mismoDia(est.fechaCirugia, ahora());
   const sigEsLlegada = sig && sig.titulo === "Llegar al centro";
-  if (esDiaIntervencion && (llego || !sigEsLlegada)) {
-    html += '<section class="tarjeta principal" aria-labelledby="titulo-llegada"><h2 id="titulo-llegada">Hoy es su intervención</h2>' +
-      (llego
+  // Decisión 220 (revisión del paciente, R2): esta tarjeta va DESPUÉS del siguiente paso. Antes iba primero y, el día de la
+  // intervención con el ayuno pendiente a las 05:00, la fecha del paso quedaba a 1.098 px (fuera de la primera pantalla)
+  let seccionLlegada = "";
+  if (esDiaIntervencion && (llego || ingresoSi || !sigEsLlegada) && !intervencionNoRealizada(est)) {
+    seccionLlegada = '<section class="tarjeta principal" aria-labelledby="titulo-llegada"><h2 id="titulo-llegada">Hoy es su intervención</h2>' +
+      (ingresoSi ? '<p class="confirmado"><strong>✔ Enfermería registró su ingreso.</strong></p>'
+        : llego
         ? '<p class="confirmado"><strong>✔ Usted avisó que llegó</strong> a las ' + formatoHora(new Date(llego)) + " horas. Enfermería ya sabe que está aquí.</p>"
         : "<p>Cuando llegue a admisión (" + esc(datos.establecimiento.recepcion || "mesón de admisión") + "), toque este botón para avisar a enfermería.</p>" +
           '<button type="button" class="ancho" id="ya-llegue">Ya llegué a admisión</button>' + atrasoHTML(est)) +
@@ -597,7 +686,9 @@ function pantallaInicio(est) {
     // Recordatorio dentro de la app: si ya es hora o falta poco (menos de 3 horas)
     const horas = (sig.fecha - ahora()) / 3600000;
     let recordatorio = "";
-    if (horas <= -1) {
+    // Decisión 194 (Kathy: "Atrasado tiene que aparecer"): en "Llegar al centro", desde 10 minutos tarde ya dice "Atrasado"
+    // (el mismo límite que usa enfermería para el atraso leve); en los demás pasos sigue desde 1 hora (decisión 121)
+    if (horas <= -1 || (esLlegada(sig) && horas <= -10 / 60)) {
       // Decisión 121 (Kathy): si pasó más de una hora y no está marcado, se dice que está atrasado (antes decía "ya es hora")
       recordatorio = '<p class="recordatorio-corto atrasado"><span aria-hidden="true">⚠️</span> <strong>Atrasado.</strong> Si ya lo hizo, márquelo. Si no, pida ayuda.</p>';
     } else if (horas <= 0) {
@@ -619,11 +710,14 @@ function pantallaInicio(est) {
       // "Ya lo hice" y "Escuchar" en la misma fila para que la tarjeta ocupe menos alto (Kathy: "compactar"); con texto grande se ponen uno bajo el otro
       '<div class="sig-botones"><button type="button" class="ancho" data-hecho="' + esc(sig.id) + '">' + (sigEsLlegada && esDiaIntervencion ? "Ya llegué al centro" : "Ya lo hice") + "</button>" +
       (puedeHablar() ? '<button type="button" class="secundario" id="escuchar" aria-pressed="false"><span aria-hidden="true">🔊</span> Escuchar</button>' : "") + "</div>" +
-      (sigEsLlegada && esDiaIntervencion && !llego ? atrasoHTML(est) : "") +
+      (sigEsLlegada && esDiaIntervencion && !llego && !ingresoSi ? atrasoHTML(est) : "") +
       porQueCortoHTML(sig) + notaHTML(sig, est.paciente.id) + detalleHTML(sig, est.paciente.id) +
       "</section>";
   }
 
+  html += seccionLlegada;
+  if (conAviso) html += comoUsarHTML();
+  html += tardes.filter(function (p) { return p.marcadoTarde.estado === "tarde"; }).map(function (p) { return preguntaTardeHTML(est, p.id); }).join("");
   // Decisión 101 (Kathy): la ayuda va justo después del paso, no al final de la pantalla
   html += '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong> Si tiene una duda, puede pedir ayuda cuando quiera.</p>' +
     '<p><a class="boton ayuda-btn ancho" href="#ayuda">Tengo una duda o necesito ayuda</a></p>';
@@ -658,9 +752,10 @@ function pantallaInicio(est) {
 function pantallaPlan(est) {
   const porEnf = recuperar("por-enf-" + est.paciente.id, {});
   // Decisión 182 (Kathy: "esto debe ir al principio, que la cirugía cambió"): el aviso de cambio también va arriba en "Pasos"
-  let html = '<h1 tabindex="-1">Todo mi plan</h1>' + avisoCambioHTML(est, true) +
-    '<p class="cirugia"><strong>Su intervención:</strong> ' + esc(est.procedimiento.nombre) + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + "</p>" +
-    "<p>Marque cada paso cuando lo haya hecho.</p>";
+  let html = '<h1 tabindex="-1">Todo mi plan</h1>' + avisoNoRealizadaHTML(est) + avisoCambioHTML(est, true) +
+    '<p class="cirugia"><strong>Su intervención:</strong> ' + esc(est.procedimiento.nombre) + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + "</p>";
+  if (intervencionNoRealizada(est)) return html;   // decisión 216
+  html += "<p>Marque cada paso cuando lo haya hecho.</p>";
   let diaActual = "";
   html += '<ul class="pasos">';
   est.plan.forEach(function (p) {
@@ -680,6 +775,7 @@ function pantallaPlan(est) {
       (p.critico || p.hecho ? "<p>" + (p.critico ? '<span class="etiqueta critico">Muy importante</span> ' : "") +
         (p.hecho ? '<span class="estado-hecho">✔ Hecho</span>' : "") + "</p>" : "") +
       (p.hecho && porEnf[p.id] ? '<p class="por-enfermeria">✔ Lo marcó enfermería: ' + esc(porEnf[p.id].detalle) + "</p>" : "") +
+      (p.hecho ? preguntaTardeHTML(est, p.id) : "") +   // decisión 220
       // Decisión 162: el aviso de paso clave ya no se repite en cada paso; queda dentro de "¿Por qué es importante?"
       (p.cambio ? "<p><strong>Cambió:</strong><br><del>Antes: " + esc(p.cuandoAnterior) + "</del><br>" +
         "<ins>Ahora: " + esc(p.cuando) + "</ins></p>" : "") +
@@ -692,10 +788,12 @@ function pantallaPlan(est) {
 // 5d. Vista simple para el acompañante (y sus datos de contacto)
 function pantallaSimple(est) {
   let html = '<h1 tabindex="-1">Plan para la ' + esc(est.procedimiento.nombre.charAt(0).toLowerCase() + est.procedimiento.nombre.slice(1)) + "</h1>" +
-    avisoCambioHTML(est) +
+    avisoNoRealizadaHTML(est) + avisoCambioHTML(est) +
     pacienteHTML(est) +
     '<p class="cirugia"><strong>Intervención:</strong> ' + textoCirugia(est.fechaCirugia) + "</p>" + procedimientoHTML(est) + lugarHTML() +
-    "<p><strong>Acompañante:</strong> " + nombreAcompanante(est.paciente) + "</p>" +
+    "<p><strong>Acompañante:</strong> " + nombreAcompanante(est.paciente) + "</p>";
+  if (intervencionNoRealizada(est)) return html + '<details class="como cambiar-datos"><summary>Cambiar datos de contacto</summary>' + formAcompanante(est, false) + "</details>";   // decisión 216
+  html +=
     // Decisión 167 (Kathy, 2.ª revisión como adulto mayor): cada paso dice si está realizado o pendiente, como el mensaje
     // de WhatsApp; ya no repite "(cambió)" en todos (el aviso de arriba dice el cambio, y "Pasos" muestra el antes y el ahora)
     '<p><strong>Preparación:</strong> ' + est.plan.filter(function (p) { return p.hecho; }).length + " de " + est.plan.length + " pasos realizados</p>" +
@@ -773,9 +871,10 @@ function avisoEnfermeriaHTML(est) {
   const visto = recuperar("visto-enf-" + est.paciente.id, "");
   const nuevos = est.plan.filter(function (p) { return p.hecho && m[p.id] && (!visto || m[p.id].hora > visto); });
   if (!nuevos.length) return "";
-  return '<div class="recordatorio enf-actualizo"><p><strong>Enfermería actualizó su plan.</strong></p><ul>' +
-    nuevos.map(function (p) { return "<li>✔ <strong>" + esc(p.titulo) + ":</strong> " + esc(m[p.id].detalle) + "</li>"; }).join("") +
-    '</ul><p><button type="button" class="secundario" id="visto-enf">Entendido</button></p></div>';
+  // Decisión 220 (R2): en Inicio va corto (qué pasos marcó); lo que registró enfermería se lee en Pasos. Antes la fecha del paso quedaba a 772 px
+  return '<div class="recordatorio enf-actualizo"><p><strong>Enfermería actualizó su plan.</strong> Marcó: ' +
+    nuevos.map(function (p) { return esc(p.titulo); }).join(", ") + '. <a href="#plan">Ver qué registró</a> ' +
+    '<button type="button" class="secundario" id="visto-enf">Entendido</button></p></div>';
 }
 
 // 5d-bis. Pedir ayuda: llamar o pedir que enfermería llame
@@ -785,7 +884,14 @@ function pantallaAyuda(est) {
   let html = '<h1 tabindex="-1">Pedir ayuda</h1>' +
     "<p class=\"acompana\"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong> Ninguna pregunta es demasiado pequeña. Si tiene una duda sobre su preparación, hable con enfermería.</p>" +
     '<div class="ayuda-caja"><h2>Que enfermería me llame</h2>';
-  if (pedido) {
+  const llamadoEnf = recuperar("llamado-" + est.paciente.id, null);
+  if (pedido && llamadoEnf && new Date(llamadoEnf) >= new Date(pedido.hora)) {
+    // Decisión 219 (revisión del paciente, falla 4): si enfermería ya registró la llamada, no se sigue diciendo "Le llamarán pronto"
+    const fl = new Date(llamadoEnf);
+    html += '<p class="confirmado" role="status"><strong>✔ Enfermería registró que le llamó</strong> a las ' + formatoHora(fl) + " del " + formatoDia(fl) + ".</p>" +
+      (pedido.duda ? "<p><strong>Su duda:</strong> " + esc(pedido.duda) + "</p>" : "") +
+      '<p><button type="button" class="secundario ancho" id="cancelar-ayuda">Necesito que me llamen de nuevo</button></p>';
+  } else if (pedido) {
     const f = new Date(pedido.hora);
     html += '<p class="confirmado" role="status"><strong>Listo.</strong> Enfermería ya recibió su aviso (' +
       formatoHora(f) + " del " + formatoDia(f) + "). " +
@@ -798,11 +904,13 @@ function pantallaAyuda(est) {
       '<label class="opcion"><input type="radio" name="quien" value="paciente" checked> <span>A mí</span></label>' +
       '<label class="opcion"><input type="radio" name="quien" value="acompanante"> <span>A mi acompañante' +
       (ac.nombre ? " (" + esc(ac.nombre) + ")" : "") + "</span></label></fieldset>" +
-      (ac.telefono ? "" : '<p class="ayuda">Si quiere que llamemos a su acompañante, puede dejar su teléfono en <a href="#simple">Vista para acompañante</a>.</p>') +
+      // Decisión 219 (revisión del paciente, falla 2): si falta el teléfono, se pide aquí; sin él, enfermería no puede llamar
+      (recuperar("telefono-" + est.paciente.id, "") && ac.telefono ? "" :
+        campoTelefonoHTML("ayuda-tel", "Teléfono al que le llamamos", "Escríbalo si no lo ha registrado antes.", "")) +
       '<label for="duda">¿Cuál es su duda? (no es obligatorio)</label>' +
       '<p class="ayuda" id="duda-ayuda">Por ejemplo: no sé qué medicamento debo dejar de tomar.</p>' +
       '<textarea id="duda" rows="3" aria-describedby="duda-ayuda"></textarea>' +
-      '<p><button type="submit" class="ancho" id="pedir-ayuda">Pedir que me llamen</button></p></form>';
+      '<p><button type="submit" class="ancho" id="pedir-ayuda">Pedir que me llamen</button></p><p id="ayuda-estado" role="status"></p></form>';
   }
   html += "</div>";
   return html;
@@ -822,9 +930,19 @@ function revisarPacientes(momento) {
     let pidio = recuperar("ayuda-" + pac.id, null);
     if (typeof pidio === "string") pidio = { hora: pidio, quien: "paciente", duda: "" };   // formato anterior
     const llamado = recuperar("llamado-" + pac.id, null);
-    const vencidos = pasosVencidos(est.fechaCirugia, est.plan, momento).filter(function (f) { return !esLlegada(f); });
-    (faltan.length || pidio ? necesitan : alDia).push({ est: est, faltan: faltan, pidio: pidio, llamado: llamado, vencidos: vencidos,
-      soloLlegada: soloLlegada, llegadaR7: faltanR7.filter(esLlegada)[0] || null });
+    let vencidos = pasosVencidos(est.fechaCirugia, est.plan, momento).filter(function (f) { return !esLlegada(f); });
+    // Decisión 217: si la intervención no se realizó o no se realizará en esa fecha, no genera alertas ni llamadas
+    const noRealizada = !!intervencionNoRealizada(est);
+    if (noRealizada) { faltan.length = 0; vencidos = []; }
+    // Decisión 220: el paso marcado tarde sigue en la alerta hasta que enfermería confirme desde cuándo
+    else if (momento < est.fechaCirugia) pasosMarcadosTarde(est).forEach(function (f) { if (!esLlegada(f) && !vencidos.some(function (v) { return v.id === f.id; })) vencidos.push(f); });
+    // Decisión 221 (revisión v54, falla 7): una llamada registrada ANTES de que apareciera el paso pendiente no lo cubre
+    // (por ejemplo, llamado el 8-01 y la última comida sin confirmar el 11-01)
+    const inicios = faltan.map(function () { return est.fechaCirugia.getTime() - 24 * UNA_HORA; })
+      .concat(vencidos.map(function (v) { return v.marcadoTarde ? new Date(v.marcadoTarde.hora).getTime() : v.fecha.getTime(); }));
+    const llamadoVigente = llamado && (!inicios.length || new Date(llamado).getTime() >= Math.max.apply(null, inicios)) ? llamado : null;
+    (faltan.length || pidio ? necesitan : alDia).push({ noRealizada: noRealizada, est: est, faltan: faltan, pidio: pidio, llamado: llamado, llamadoVigente: llamadoVigente, vencidos: vencidos,
+      soloLlegada: soloLlegada && !noRealizada, llegadaR7: faltanR7.filter(esLlegada)[0] || null });
   });
   return { necesitan: necesitan, alDia: alDia };
 }
@@ -868,6 +986,22 @@ function noContactoDudaHTML(id) {
     '<p><button type="button" class="secundario" data-contacto="duda" data-id="' + esc(id) + '" data-estado="deshacer">Deshacer</button></p>';
   return '<p><button type="button" class="secundario" data-contacto="duda" data-id="' + esc(id) + '" data-estado="no">No se pudo contactar al paciente ni al acompañante</button></p>';
 }
+function registroDudaHTML(id, i, idCampo) {
+  const b = idCampo + "-r" + i;
+  const radio = function (v, t) { return '<label class="opcion"><input type="radio" name="' + b + '-aviso" value="' + v + '"> <span>' + t + "</span></label>"; };
+  const c = contactoRegistro("duda", id);
+  const sinContacto = c && c.estado === "no";
+  return '<form class="form-obs-resuelta form-duda" data-obs-id="' + esc(id) + '" data-obs-i="' + i + '" novalidate>' +
+    '<p class="form-titulo"><strong>Registrar la respuesta del médico</strong></p>' +
+    (sinContacto ? '<p class="sin-contacto" id="contacto-duda-' + esc(id) + '" tabindex="-1"><strong>✖ No se pudo contactar</strong> al paciente ni al acompañante (' +
+      formatoHora(new Date(c.hora)) + " horas). Vuelva a intentar.</p>" : "") +
+    '<label for="' + b + '-resp">¿Qué indicó el médico? (opcional)</label><textarea id="' + b + '-resp" rows="2"></textarea>' +
+    "<fieldset><legend>¿A quién le avisó la respuesta?</legend>" + radio("paciente", "Al paciente") + radio("acompanante", "Al acompañante") + "</fieldset>" +
+    '<div class="botones"><button type="submit">Guardar</button>' +
+    '<button type="button" class="secundario" data-contacto="duda" data-id="' + esc(id) + '" data-estado="' + (sinContacto ? "deshacer" : "no") + '">' +
+    (sinContacto ? "Deshacer" : "No se pudo contactar al paciente ni al acompañante") + "</button></div>" +
+    '<p role="status"></p></form>';
+}
 function dudasPendientes(todos) { return consultasDe(todos).filter(function (c) { return !c.o.resuelta; }); }
 function dudasHTML(todos) {
   const todas = consultasDe(todos);
@@ -875,11 +1009,12 @@ function dudasHTML(todos) {
   const res = todas.filter(function (c) { return c.o.resuelta; });
   const item = function (c) {
     const p = c.n.est.paciente; const f = new Date(c.o.hora);
-    return '<li><p class="med-titulo"><strong>' + esc(p.id) + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(c.n.est.fechaCirugia) + "</p>" +
+    // Decisión 199: "Pendiente" chico junto al código; a la derecha, el registro de la respuesta con Guardar y "No se pudo contactar" juntos
+    return '<li><p class="med-titulo"><strong>' + esc(p.id) + nombrePaciente(p) + "</strong>" + (c.o.resuelta ? "" : ' <span class="etiqueta leve">Pendiente</span>') + " · Intervención: " + fechaCorta(c.n.est.fechaCirugia) + "</p>" +
       '<ul class="med-datos"><li><strong>Duda:</strong> ' + esc(c.o.texto) + "</li>" +
       "<li><strong>Anotada:</strong> a las " + formatoHora(f) + " del " + formatoDia(f) + "</li>" +
       "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>" +
-      estadoConsultaHTML(p.id, c.o, c.i, "dudas-" + p.id) + (c.o.resuelta ? "" : noContactoDudaHTML(p.id)) + "</li>";
+      (c.o.resuelta ? estadoConsultaHTML(p.id, c.o, c.i, "dudas-" + p.id) : registroDudaHTML(p.id, c.i, "dudas-" + p.id)) + "</li>";
   };
   return '<h2 id="titulo-dudas" tabindex="-1">Dudas pendientes por resolver (' + pend.length + ")</h2>" +
     "<p>Consultas al médico que anotó enfermería y que todavía no se resuelven. Cuando el médico responda, anote qué indicó y a quién le avisó.</p>" +
@@ -896,7 +1031,8 @@ function estadoConsultaHTML(id, o, i, idCampo) {
   const b = idCampo + "-r" + i;
   const radio = function (v, t) { return '<label class="opcion"><input type="radio" name="' + b + '-aviso" value="' + v + '"> <span>' + t + "</span></label>"; };
   return ' <span class="etiqueta leve">Pendiente</span>' +
-    '<details class="como"><summary>Marcar la duda como resuelta</summary>' +
+    // Decisión 197: en "Dudas pendientes" el formulario queda abierto, para que se vea dónde anotar la respuesta del médico
+    '<details class="como"' + (idCampo.indexOf("dudas-") === 0 ? " open" : "") + '><summary>Marcar la duda como resuelta</summary>' +
     '<form class="form-obs-resuelta" data-obs-id="' + esc(id) + '" data-obs-i="' + i + '" novalidate>' +
     "<fieldset><legend>¿A quién le avisó la respuesta?</legend>" + radio("paciente", "Al paciente") + radio("acompanante", "Al acompañante") + "</fieldset>" +
     '<label for="' + b + '-resp">¿Qué indicó el médico? (opcional)</label><textarea id="' + b + '-resp" rows="2"></textarea>' +
@@ -921,6 +1057,12 @@ function consultaMedicoHTML(id, idCampo, abierto) {
     '<p><button type="submit" class="secundario">Guardar consulta</button></p><p id="' + b + '-estado" role="status"></p></fieldset></form></details>';
 }
 
+// Decisión 221 (revisión v54, falla 8): al deshacer un registro, se quita la consulta al médico que ese registro creó (si sigue pendiente)
+function quitarConsultaCreada(id, frase) {
+  const lista = recuperar("obs-" + id, []);
+  const queda = lista.filter(function (o) { return !(esConsulta(o) && !o.resuelta && o.texto.indexOf(frase) >= 0); });
+  if (queda.length !== lista.length) guardar("obs-" + id, queda);
+}
 function agregarObs(id, texto) {
   if (!texto) return;
   const lista = recuperar("obs-" + id, []);
@@ -983,18 +1125,57 @@ function esManana(fecha, momento) {
   return fecha.getFullYear() === manana.getFullYear() && fecha.getMonth() === manana.getMonth() && fecha.getDate() === manana.getDate();
 }
 
-let diasProximas = 7;   // cuántos días muestra "Próximas intervenciones" (decisión 122)
+let semanaEnf = 0;
+let detalleSemanaAbierto = false;   // decisión 215: se recuerda al refrescar la pantalla
+document.addEventListener("toggle", function (e) { if (e.target.classList && e.target.classList.contains("detalle-semana")) detalleSemanaAbierto = e.target.open; }, true);   // decisión 213: semana que muestra el calendario de Próximas (0 = esta semana)
+function lunesDe(f) { const d = new Date(f.getFullYear(), f.getMonth(), f.getDate()); const k = (d.getDay() + 6) % 7; return new Date(d.getFullYear(), d.getMonth(), d.getDate() - k); }
+// Decisión 213 (Kathy: "piensa que yo voy a ver como un calendario por semana… cuando un procedimiento es reprogramado, se podría dejar
+// en el calendario de próximas intervenciones… con una notita o con un color distintivo"). Calendario de lunes a domingo; la reprogramada
+// lleva color y además la palabra "Reprogramada" (no depende solo del color). Debajo, el detalle de cada paciente de esa semana.
+function calendarioSemanaHTML(todos, momento) {
+  const lunes = lunesDe(momento); lunes.setDate(lunes.getDate() + 7 * semanaEnf);
+  const fin = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + 7);
+  const sem = todos.filter(function (n) { return n.est.fechaCirugia >= lunes && n.est.fechaCirugia < fin; })
+    .sort(function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; });
+  const domingo = new Date(fin.getTime() - 86400000);
+  let h = '<h2 id="titulo-semana" tabindex="-1">Próximas intervenciones: semana del ' + esc(formatoDia(lunes)) + " al " + esc(formatoDia(domingo)) + "</h2>" +
+    '<p class="semana-nav"><button type="button" class="secundario chico" id="semana-ant">← Semana anterior</button> ' +
+    (semanaEnf ? '<button type="button" class="secundario chico" id="semana-hoy">Esta semana</button> ' : "") +
+    '<button type="button" class="secundario chico" id="semana-sig">Semana siguiente →</button></p>' +
+    '<p class="ayuda">' + sem.length + (sem.length === 1 ? " intervención" : " intervenciones") + ' esta semana. <span class="etiqueta reprogramada">↻ Reprogramada</span> marca las que cambiaron de fecha.</p>';
+  h += '<div class="calendario" role="list">';
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + i);
+    const delDia = sem.filter(function (n) { return mismoDia(n.est.fechaCirugia, d); });
+    const fd = formatoDiaCompleto(d).replace(/ de \d{4}$/, "");
+    h += '<div class="cal-dia' + (mismoDia(d, momento) ? " cal-hoy" : "") + '" role="listitem"><h3>' + esc(fd.charAt(0).toUpperCase() + fd.slice(1)) + (mismoDia(d, momento) ? " (hoy)" : "") + "</h3>" +
+      (delDia.length ? "<ul>" + delDia.map(function (n) { const p = n.est.paciente; const rep = !!n.est.cambio;
+        const anul = n.noRealizada;   // decisión 217: no se muestra como intervención vigente
+        return '<li class="cal-item' + (anul ? " cal-anulada" : rep ? " cal-reprog" : "") + '"><a href="#pac-' + esc(p.id) + '" data-ir="' + esc(p.id) + '"><strong>' + formatoHora(n.est.fechaCirugia) + "</strong> " + esc(p.id) + "</a><br>" +
+          '<span class="chico-texto">' + esc(n.est.procedimiento.nombre) + "</span>" +
+          (anul ? '<br><span class="etiqueta critico">✖ ' + esc(recuperar("no-se-realiza-" + p.id, null) ? "No se realizará" : textoNoRealizo(recuperar("ingreso-" + p.id, null))) + "</span>" : "") +
+          (rep && !anul ? '<br><span class="etiqueta reprogramada">↻ Reprogramada</span> <span class="chico-texto">antes: ' + esc(formatoDia(n.est.fechaOriginal)) + ", " + formatoHora(n.est.fechaOriginal) + "</span>" : "") +
+          (n.faltan.length ? '<br><span class="etiqueta critico">Necesita ayuda</span>' : "") +
+          (n.vencidos && n.vencidos.some(esMedicamento) ? '<br><span class="etiqueta critico">Medicamento sin confirmar</span>' : "") + "</li>"; }).join("") + "</ul>"
+        : '<p class="chico-texto">Sin intervenciones</p>') + "</div>";
+  }
+  h += "</div>";
+  // Decisión 215: el detalle va plegado; al tocar un paciente del calendario se abre y se va a su tarjeta
+  if (sem.length) h += '<details class="detalle-semana"' + (detalleSemanaAbierto ? " open" : "") + '><summary>Ver el detalle de los pacientes de esta semana (' + sem.length + ")</summary>" +
+    '<ul class="pasos agenda">' + sem.map(function (n) { return tarjetaAgenda(n, momento); }).join("") + "</ul></details>";
+  return h;
+}
 function enfocarPaciente(id) {
   const t = document.getElementById("pac-" + id);
-  if (t) t.focus();
+  if (t) { let d = t.closest("details"); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest("details"); } t.focus(); }
 }
 
 const PESTANAS_ENF = [
-  { id: "hoy", texto: "Agenda de hoy" },
+  { id: "hoy", texto: "Hoy" },
   { id: "alertas", texto: "Alertas" },        // lo clínico: medicamento, Necesita ayuda (R7), pasos vencidos
+  { id: "llamar", texto: "Confirmar mañana" },
   { id: "verif", texto: "Próximas intervenciones" },
-  { id: "llamar", texto: "Verificación de preparación" },
-  { id: "reprog", texto: "Reprogramadas" },  // intervenciones con fecha cambiada (decisión de Kathy)
+  { id: "reagendar", texto: "Por reagendar" },   // decisiones 212 y 213: no se presentaron + nueva fecha sin confirmar
   { id: "ayuda", texto: "Ayuda y dudas" }    // pedidos de ayuda + dudas pendientes con el médico (decisión 143: antes eran dos pestañas)
 ];
 
@@ -1006,6 +1187,12 @@ function pantallaEnfermera() {
   const todos = necesitan.concat(revision.alDia);
   const porHora = function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; };
   const solicitaron = necesitan.filter(function (n) { return n.pidio; });
+  // Decisión 193 (Kathy: "cuando yo voy verificando las alertas o voy llamando, debería ir eliminándose la alerta"):
+  // quien ya fue llamado deja de contar en los avisos y en los números de las pestañas. Sigue en su lista, marcado "✔ Llamado"
+  // (la lista "Necesita ayuda" de R7/CA7 no cambia). Si pide ayuda otra vez después de la llamada, vuelve a contar.
+  const atendido = function (n) { return !!n.llamado && (!n.pidio || !n.pidio.hora || new Date(n.llamado) >= new Date(n.pidio.hora)); };
+  const ayudaPendiente = solicitaron.filter(function (n) { return !atendido(n); });
+  const ayudaLlamados = solicitaron.filter(atendido);
   const deLista = necesitan.filter(function (n) { return n.faltan.length && n.est.paciente.deLista; });
   // Lo que se ve en "Necesita ayuda": la regla R7 completa (CA7), incluidos quienes solo no han marcado "Llegar al centro"
   const deListaPantalla = todos.filter(function (n) { return n.est.paciente.deLista && (n.faltan.length || n.soloLlegada); });
@@ -1027,10 +1214,15 @@ function pantallaEnfermera() {
     .sort(function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; });
   const atraso30 = todos.filter(function (n) { const na = nivelAtraso(n.est, momento);
     return na && na.nivel !== "leve" && !vieneEnCamino(n.est.paciente.id); });   // decisión 134
-  const totalAlertas = new Set(prioridadMed.concat(prioridadAyuno, prioridadLimpieza, atraso30, necesitan.filter(function (n) { return n.faltan.length; }), vencidosAparte)
-    .map(function (n) { return n.est.paciente.id; })).size;
+  const sinLlamar = function (n) { return !n.llamadoVigente; };   // decisión 221
+  const totalAlertas = new Set(prioridadMed.filter(function (n) { const r = contactoRegistro("med", n.est.paciente.id); return !r || r.estado !== "si"; })
+    .concat(prioridadAyuno.filter(function (n) { return !recuperar("ayuno-" + n.est.paciente.id, null); }),
+      prioridadLimpieza.filter(function (n) { return !recuperar("limpieza-" + n.est.paciente.id, null); }), atraso30,
+      necesitan.filter(function (n) { return n.faltan.length && sinLlamar(n); }), vencidosAparte.filter(sinLlamar))
+    .map(function (n) { return n.est.paciente.id; })).size;   // decisión 193: lo ya resuelto o llamado no suma
   let activa = recuperar("pestana-enf", "hoy");
-  if (activa === "dudas") activa = "ayuda";   // decisión 143: la antigua pestaña "Dudas pendientes" ahora está dentro de "Ayuda y dudas"
+  if (activa === "dudas") activa = "ayuda";
+  if (activa === "reprog") activa = "reagendar";   // decisión 213: Reprogramadas quedó dentro de "Por reagendar" y en el calendario   // decisión 143: la antigua pestaña "Dudas pendientes" ahora está dentro de "Ayuda y dudas"
   if (!PESTANAS_ENF.some(function (t) { return t.id === activa; })) activa = "hoy";
 
   // Decisión 110 (Kathy): botón "Finalizar sesión" bien visible, arriba a la derecha en computador
@@ -1041,7 +1233,7 @@ function pantallaEnfermera() {
 
   // Avisos con campana (simulan la notificación: el envío real está fuera de alcance). Se ven en cualquier pestaña.
   // G. Un solo aviso arriba que junta todo (llegadas, pedidos de ayuda, pasos pendientes y vencidos)
-  const sinCriticos = deLista.length + deGuia.length;
+  const sinCriticos = deLista.filter(sinLlamar).length + deGuia.filter(sinLlamar).length;   // decisión 193
   // Aviso compacto (decisión de Kathy: "es demasiado"): una línea por tipo y un botón a la pestaña con el detalle y los teléfonos
   const medSinResolver = prioridadMed.filter(function (n) { const r = contactoRegistro("med", n.est.paciente.id); return !r || r.estado !== "si"; });
   const medNoContesta = medSinResolver.filter(function (n) { const r = contactoRegistro("med", n.est.paciente.id); return r && r.estado === "no"; });
@@ -1052,8 +1244,11 @@ function pantallaEnfermera() {
   const llegaron = todos.filter(function (n) { const id = n.est.paciente.id;
     return mismoDia(n.est.fechaCirugia, momento) && recuperar("llegada-" + id, null) && !recuperar("ingreso-" + id, null); });
   const atrasados = todos.filter(function (n) { const id = n.est.paciente.id;
-    return mismoDia(n.est.fechaCirugia, momento) && recuperar("atraso-" + id, null) && !recuperar("llegada-" + id, null) && !recuperar("ingreso-" + id, null) && !llegaTarde(n.est, momento); });
-  const otrosVencidos = vencidosAparte.filter(function (n) { return !n.vencidos.some(esMedicamento) && !n.vencidos.some(esAyuno) && !n.vencidos.some(esLimpieza); });
+    return mismoDia(n.est.fechaCirugia, momento) && recuperar("atraso-" + id, null) && !recuperar("llegada-" + id, null) && !recuperar("ingreso-" + id, null) &&
+      // Decisión 194: si avisa su atraso después de la hora de llegada, el aviso también le llega a enfermería (antes se perdía
+      // porque se descuenta lo avisado); solo no se repite si ya hay una alerta de atraso para ese paciente
+      !(llegaTarde(n.est, momento) && nivelAtraso(n.est, momento) && !vieneEnCamino(id)); });
+  const otrosVencidos = vencidosAparte.filter(function (n) { return !n.vencidos.some(esMedicamento) && !n.vencidos.some(esAyuno) && !n.vencidos.some(esLimpieza) && sinLlamar(n); });
   const limpiezaSinResolver = prioridadLimpieza.filter(function (n) { return !recuperar("limpieza-" + n.est.paciente.id, null); });
   const limpiezaNoContesta = limpiezaSinResolver.filter(function (n) { const r = contactoRegistro("limpieza", n.est.paciente.id); return r && r.estado === "no"; });
   const ayunoSinResolver = prioridadAyuno.filter(function (n) { return !recuperar("ayuno-" + n.est.paciente.id, null); });
@@ -1061,11 +1256,14 @@ function pantallaEnfermera() {
   const ids = function (g) { return g.map(function (n) { return esc(n.est.paciente.id); }).join(", "); };
   const plural = function (k, uno, varios) { return k + " " + (k === 1 ? uno : varios); };
   const items = [];
-  const linea = function (prioridad, texto, pestana, boton) {
+  const linea = function (prioridad, texto, pestana, boton, irA) {
+    // Decisión 221 (revisión v54, falla 2): el botón lleva a la lista que nombra, aunque ya se esté en esa pestaña
+    if (!irA && pestana === "alertas" && prioridad) irA = "titulo-prioridad";
     items.push((prioridad ? '<span class="etiqueta critico">Prioridad alta</span> ' : "") + texto +
-      ' <button type="button" class="secundario chico" data-pestana="' + pestana + '">' + boton + "</button>");
+      ' <button type="button" class="secundario chico" data-pestana="' + pestana + '"' + (pestana === "hoy" ? ' data-abrir="detalle"' : "") + (irA ? ' data-ir-a="' + irA + '"' : "") + ">" +
+      (pestana === "hoy" ? "Ver llegadas de hoy" : boton) + "</button>");
   };
-  if (medSinResolver.length) linea(true, "<strong>" + plural(medSinResolver.length, "paciente no ha", "pacientes no han") + " suspendido el medicamento</strong> (" + ids(medSinResolver) + ")" +
+  if (medSinResolver.length) linea(true, "<strong>" + plural(medSinResolver.length, "paciente", "pacientes") + " sin confirmar la suspensión del medicamento</strong> (" + ids(medSinResolver) + ")" +
     (medNoContesta.length ? ". " + plural(medNoContesta.length, "no contestó", "no contestaron") : "") + ".", "alertas", "Ver y llamar");
   if (ayunoSinResolver.length) linea(true, "<strong>" + plural(ayunoSinResolver.length, "paciente no ha", "pacientes no han") + " confirmado el ayuno</strong> (" + ids(ayunoSinResolver) + "). Sin ayuno no se puede hacer la intervención" +
     (ayunoNoContesta.length ? ". " + plural(ayunoNoContesta.length, "no contestó", "no contestaron") : "") + ".", "alertas", "Ver y llamar");
@@ -1075,13 +1273,22 @@ function pantallaEnfermera() {
   if (atrasoLeve.length) linea(false, plural(atrasoLeve.length, "paciente con", "pacientes con") + " atraso leve, de 10 a 29 minutos (" + ids(atrasoLeve) + ").", "hoy", "Ver agenda de hoy");
   // Decisión 141 (Kathy): la llegada al centro va como alerta propia, más abajo, no como una línea más de Avisos
   if (atrasados.length) linea(false, plural(atrasados.length, "paciente avisó que llegará", "pacientes avisaron que llegarán") + " más tarde (" + ids(atrasados) + ").", "hoy", "Ver agenda de hoy");
-  if (solicitaron.length) linea(false, plural(solicitaron.length, "paciente solicitó", "pacientes solicitaron") + " ayuda.", "ayuda", "Ver en Ayuda");
-  if (sinCriticos) linea(false, plural(sinCriticos, "paciente no ha", "pacientes no han") + " marcado pasos muy importantes y su intervención es en menos de 24 horas.", "alertas", "Ver en Alertas");
-  if (otrosVencidos.length) linea(false, plural(otrosVencidos.length, "paciente tiene", "pacientes tienen") + " otro paso muy importante vencido sin marcar.", "alertas", "Ver en Alertas");
+  const sinCerrar = sinCerrarAnteriores(todos, momento);
+  if (sinCerrar.length) linea(false, plural(sinCerrar.length, "intervención de días anteriores", "intervenciones de días anteriores") + " sin registro de ingreso (" + ids(sinCerrar) + ").", "reagendar", "Ver en Por reagendar");
+  // Decisión 208: si el paciente dice "No puedo ese día", enfermería lo ve arriba
+  const noAceptan = reprogramadas.filter(function (n) { return n.est.cambio && n.est.cambio.confirmacion === "no-acepta"; });
+  if (noAceptan.length) linea(true, "<strong>" + plural(noAceptan.length, "paciente no puede", "pacientes no pueden") + " venir en la nueva fecha</strong> (" + ids(noAceptan) + "). Consulte con el médico y busque otro día.", "reagendar", "Ver en Por reagendar");
+  if (ayudaPendiente.length) linea(false, plural(ayudaPendiente.length, "paciente solicitó", "pacientes solicitaron") + " ayuda y falta llamar" + (ayudaPendiente.length === 1 ? "le" : "les") + ".", "ayuda", "Ver en Ayuda");
+  if (sinCriticos) linea(false, plural(sinCriticos, "paciente no ha", "pacientes no han") + " marcado pasos muy importantes y su intervención es en menos de 24 horas.", "alertas", "Ver la lista", "titulo-necesita");
+  if (otrosVencidos.length) linea(false, plural(otrosVencidos.length, "paciente tiene", "pacientes tienen") + " otro paso muy importante vencido sin marcar.", "alertas", "Ver la lista", "titulo-vencidos");
   // Decisión 141 (Kathy): "que le dé una alerta a la enfermera: el paciente ya ingresó al centro".
   // Aparece solo cuando el paciente toca "Ya llegué al centro" (si no lo marca, no hay aviso) y se va al marcar "Ingresó".
+  // Decisión 210: primero las de prioridad alta y, dentro de cada grupo, primero lo de hoy (llegadas)
+  const orden = function (t) { return (/Prioridad alta/.test(t) ? 0 : 2) + (/data-abrir="detalle"/.test(t) ? 0 : 1); };
+  items.sort(function (a, b) { return orden(a) - orden(b); });
+  let bloqueAvisos = "";
   if (llegaron.length) {
-    html += '<div class="alerta llegada-centro" role="status"><p><span aria-hidden="true">✅</span> <strong>' +
+    bloqueAvisos += '<div class="alerta llegada-centro" role="status"><p><span aria-hidden="true">✅</span> <strong>' +
       (llegaron.length === 1 ? "Un paciente llegó al centro" : llegaron.length + " pacientes llegaron al centro") + "</strong></p><ul>" +
       llegaron.map(function (n) { const p = n.est.paciente; const h = new Date(recuperar("llegada-" + p.id));
         const porEnf = recuperar("llegada-por-" + p.id, "") === "enfermeria";
@@ -1091,7 +1298,7 @@ function pantallaEnfermera() {
       "</ul></div>";
   }
   if (items.length) {
-    html += '<div class="alerta aviso-unico" role="alert"><p><span aria-hidden="true">🔔</span> <strong>Avisos (' + items.length + ")</strong></p><ul>" +
+    bloqueAvisos += '<div class="alerta aviso-unico" role="alert"><p><span aria-hidden="true">🔔</span> <strong>Avisos (' + items.length + ")</strong></p><ul>" +
       items.map(function (t) { return "<li>" + t + "</li>"; }).join("") + "</ul></div>";
   }
 
@@ -1102,55 +1309,26 @@ function pantallaEnfermera() {
     '<button type="submit">Buscar</button></div><p id="buscar-estado" role="status"></p></form>';
 
   // Pestañas (patrón de pestañas accesible: flechas izquierda/derecha para moverse)
-  const pendientes = todos.filter(function (n) { return esManana(n.est.fechaCirugia, momento) && !recuperar("verificado-" + n.est.paciente.id, null); }).length;
+  const pendientes = todos.filter(function (n) { return esManana(n.est.fechaCirugia, momento) && !n.noRealizada && !recuperar("verificado-" + n.est.paciente.id, null); }).length;   // decisión 221
   html += '<div class="pestanas" role="tablist" aria-label="Secciones de enfermería">' + PESTANAS_ENF.map(function (t) {
     const sel = t.id === activa;
     const extra = t.id === "alertas" && totalAlertas
       ? ' <span class="campana"><span aria-hidden="true">⚠️</span> ' + totalAlertas + '<span class="solo-lector"> pacientes con alertas</span></span>'
-      : t.id === "ayuda" && (solicitaron.length || dudasPendientes(todos).length)
-      ? (solicitaron.length ? ' <span class="campana"><span aria-hidden="true">🔔</span> ' + solicitaron.length + '<span class="solo-lector"> pidieron ayuda</span></span>' : "") +
+      : t.id === "ayuda" && (ayudaPendiente.length || dudasPendientes(todos).length)
+      ? (ayudaPendiente.length ? ' <span class="campana"><span aria-hidden="true">🔔</span> ' + ayudaPendiente.length + '<span class="solo-lector"> pidieron ayuda y falta llamarles</span></span>' : "") +
         (dudasPendientes(todos).length ? ' <span class="contador">' + dudasPendientes(todos).length + '<span class="solo-lector"> ' + (dudasPendientes(todos).length === 1 ? "duda pendiente" : "dudas pendientes") + '</span></span>' : "")
-      : t.id === "reprog" && reprogramadas.length ? ' <span class="contador">' + reprogramadas.length + '<span class="solo-lector"> reprogramadas</span></span>'
+      : t.id === "reagendar" && totalReagendar(todos, reprogramadas, momento) ? ' <span class="contador">' + totalReagendar(todos, reprogramadas, momento) + '<span class="solo-lector"> por reagendar o confirmar</span></span>'
+      : false ? ' <span class="contador">' + reprogramadas.length + '<span class="solo-lector"> reprogramadas</span></span>'
       : t.id === "llamar" && pendientes ? ' <span class="contador">' + pendientes + '<span class="solo-lector"> por llamar</span></span>' : "";
     return '<button type="button" role="tab" id="tab-' + t.id + '" aria-controls="panel-' + t.id + '" aria-selected="' + sel + '"' +
       (sel ? "" : ' tabindex="-1"') + ' data-pestana="' + t.id + '">' + t.texto + extra + "</button>"; }).join("") + "</div>";
 
   // Pestaña 1: agenda de hoy (llegada a admisión)
-  html += panelPestana("hoy", activa, function () { return agendaHoyHTML(todos, momento); });
+  html += panelPestana("hoy", activa, function () { return panelHoyHTML(todos, momento); });
 
   // Pestaña 2: verificación de las próximas intervenciones, por día y por hora.
   // Decisión 122 (revisión B1): desde ayer y por tramos de 7 días ("Mostrar 7 días más"), para que no se ponga lenta con muchos pacientes
-  html += panelPestana("verif", activa, function () {
-    const hoy = new Date(momento.getFullYear(), momento.getMonth(), momento.getDate());
-    const desde = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 1);
-    const hasta = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + diasProximas);
-    const enRango = todos.filter(function (n) { return n.est.fechaCirugia >= desde && n.est.fechaCirugia < hasta; });
-    const despues = todos.filter(function (n) { return n.est.fechaCirugia >= hasta; }).length;
-    const dias = {};
-    enRango.slice().sort(porHora).forEach(function (n) {
-      const f = n.est.fechaCirugia;
-      const clave = f.getFullYear() + "-" + String(f.getMonth() + 1).padStart(2, "0") + "-" + String(f.getDate()).padStart(2, "0");
-      (dias[clave] = dias[clave] || []).push(n);
-    });
-    let verif = "<h2>Próximas intervenciones</h2>" +
-      "<p>Por día y por hora, desde ayer hasta " + (diasProximas === 7 ? "los próximos 7 días" : "los próximos " + diasProximas + " días") + ".</p>";
-    if (!enRango.length) verif += "<p>No hay intervenciones en estos días.</p>";
-    Object.keys(dias).sort().forEach(function (clave) {
-      const grupo = dias[clave];
-      const f = grupo[0].est.fechaCirugia;
-      const dif = Math.round((new Date(f.getFullYear(), f.getMonth(), f.getDate()) - hoy) / 86400000);
-      const cuando = dif === 0 ? " (hoy)" : dif === 1 ? " (mañana: llamar hoy)" : dif < 0 ? " (ya pasó)" : "";
-      const fd = formatoDiaCompleto(f);
-      verif += '<h3 class="dia">' + fd.charAt(0).toUpperCase() + fd.slice(1) + cuando + "</h3>" +
-        "<p>" + grupo.length + (grupo.length === 1 ? " intervención" : " intervenciones") + "</p>" + '<ul class="pasos agenda">';
-      grupo.forEach(function (n) { verif += tarjetaAgenda(n, momento); });
-      verif += "</ul>";
-    });
-    if (despues) verif += "<p>Hay " + despues + (despues === 1 ? " intervención más adelante." : " intervenciones más adelante.") +
-      ' <button type="button" class="secundario" id="mas-dias">Mostrar 7 días más</button></p>';
-    return verif;
-  });
-
+  html += panelPestana("verif", activa, function () { return calendarioSemanaHTML(todos, momento); });
 
   // Pestaña 3: llamadas del día antes para verificar los pasos previos
   html += panelPestana("llamar", activa, function () { return verificarPasosHTML(todos, momento); });
@@ -1166,59 +1344,66 @@ function pantallaEnfermera() {
           return esc(f.titulo) + (f.fecha > momento ? " (aún no es la hora: " + formatoHora(f.fecha) + ")" : ""); }).join(", ") : "") +
         (n.soloLlegada && !n.faltan.length ? ' · <span class="etiqueta suave">Solo falta llegar al centro (se marca el mismo día, a las ' +
           formatoHora(n.llegadaR7.fecha) + " horas)</span>" : "") +
-        (n.llamado ? " · ✔ Llamado" : "") + "</li>"; }).join("") + "</ul>";
+        (n.llamadoVigente ? " · ✔ Llamado" : "") + "</li>"; }).join("") + "</ul>";
   }
   let alertas = "";
   if (activa === "alertas") {
-  alertas = '<h2 class="prioridad-titulo"><span aria-hidden="true">⚠️</span> Prioridad alta: medicamento sin suspender (' + prioridadMed.length + ")</h2>" +
-    '<p class="ayuda">No han marcado la suspensión y ya pasó la hora. Llame hoy y registre lo que respondió.</p>' +
-    (prioridadMed.length ? '<ul class="resumen-ayuda prioridad">' + prioridadMed.map(function (n) { return "<li>" + prioridadMedHTML(n, momento) + "</li>"; }).join("") + "</ul>"
-      : "<p>Nadie tiene la suspensión del medicamento vencida sin marcar.</p>") +
-    '<h2 class="prioridad-titulo" id="titulo-ayuno" tabindex="-1"><span aria-hidden="true">⚠️</span> Prioridad alta: ayuno sin confirmar (' + prioridadAyuno.length + ")</h2>" +
-    '<p class="ayuda">Ya pasó la hora de la última comida y no la han marcado. Sin ayuno no se puede hacer la intervención: llame y registre lo que respondió.</p>' +
-    (prioridadAyuno.length ? '<ul class="resumen-ayuda prioridad">' + prioridadAyuno.map(function (n) { return "<li>" + prioridadAyunoHTML(n, momento) + "</li>"; }).join("") + "</ul>"
-      : "<p>Nadie tiene el ayuno vencido sin marcar.</p>") +
-    '<h2 class="prioridad-titulo" id="titulo-limpieza" tabindex="-1"><span aria-hidden="true">⚠️</span> Prioridad alta: preparación de limpieza sin confirmar (' + prioridadLimpieza.length + ")</h2>" +
-    '<p class="ayuda">Ya pasó la hora de la preparación de limpieza y no la han marcado. Es un paso muy importante para la intervención: llame y registre lo que respondió.</p>' +
-    (prioridadLimpieza.length ? '<ul class="resumen-ayuda prioridad">' + prioridadLimpieza.map(function (n) { return "<li>" + prioridadLimpiezaHTML(n, momento) + "</li>"; }).join("") + "</ul>"
-      : "<p>Nadie tiene la preparación de limpieza vencida sin marcar.</p>") +
-    // Decisión 134 (Kathy: "prioridad alta pacientes con 30 minutos o más de atraso"): también se listan aquí; los botones de la llamada están en la Agenda de hoy
-    '<h2 class="prioridad-titulo"><span aria-hidden="true">⚠️</span> Prioridad alta: 30 minutos o más de atraso (' + noLlegan.length + ")</h2>" +
-    '<p class="ayuda">Hoy debían llegar al centro y llevan 30 minutos o más de atraso. Llame para confirmar si vienen o no, y avise al equipo de enfermería.</p>' +
-    (noLlegan.length ? '<ul class="resumen-ayuda prioridad">' + noLlegan.map(function (n) {
-      const p = n.est.paciente; const na = nivelAtraso(n.est, momento);
-      return '<li><p class="med-titulo"><strong>' + esc(p.id) + nombrePaciente(p) + "</strong> · Intervención: " + formatoHora(n.est.fechaCirugia) + " horas</p>" +
-        '<ul class="med-datos"><li><strong>Debía llegar:</strong> a las ' + formatoHora(horaLlegada(n.est)) + " horas (" + na.min + " min de atraso" + (na.avisado ? "; avisó que llegaría " + na.avisado + " min tarde" : "") + ")</li>" +
-        "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>" +
-        '<p><button type="button" class="secundario" data-pestana="hoy">Registrar la llamada en Agenda de hoy</button></p></li>'; }).join("") + "</ul>"
-      : "<p>Nadie lleva 30 minutos o más de atraso.</p>") +
-    "<h2>Necesita ayuda (" + deListaPantalla.length + ")</h2>" +
+  // Decisión 218 (coordinación, con Kathy avisada: "una tarjeta por paciente"): cada paciente con prioridad alta tiene UNA tarjeta con todo
+  // lo que le falta (medicamento, ayuno, preparación de limpieza, atraso), los teléfonos una sola vez y cada formulario a la vista (decisión 195).
+  // Así se hace una sola llamada por paciente. La lista "Necesita ayuda" (R7, CA7) sigue aparte, más abajo.
+  const prio = [];
+  [prioridadMed, prioridadAyuno, prioridadLimpieza, noLlegan].forEach(function (g) { g.forEach(function (n) { if (prio.indexOf(n) < 0) prio.push(n); }); });
+  prio.sort(porHora);
+  // Decisión 221 (revisión v54, falla 2): la lista "Necesita ayuda" (R7, CA7) quedaba muy abajo; arriba va en una línea
+  alertas = (deListaPantalla.length ? '<p class="ca7-corto"><strong>Necesita ayuda (' + deListaPantalla.length + "):</strong> " +
+      deListaPantalla.map(function (n) { return '<span class="sin-corte">' + esc(n.est.paciente.id) + "</span>"; }).join(", ") +
+      '. <button type="button" class="secundario chico" data-ir-a="titulo-necesita">Ver la lista</button></p>' : "") +
+    '<h2 class="prioridad-titulo" id="titulo-prioridad" tabindex="-1"><span aria-hidden="true">⚠️</span> Prioridad alta: pacientes por llamar (' + prio.length + ")</h2>" +
+    '<p class="ayuda">Una tarjeta por paciente, ordenadas por la hora de la intervención. Cada tarjeta dice todo lo que falta: llame una vez y registre cada respuesta.</p>' +
+    (prio.length ? '<ul class="resumen-ayuda prioridad por-paciente">' + prio.map(function (n) {
+      const p = n.est.paciente; const partes = [];
+      if (prioridadMed.indexOf(n) >= 0) partes.push([n.vencidos.find(esMedicamento).marcadoTarde ? "Medicamento: lo marcó tarde" : "Medicamento sin suspender", prioridadMedHTML(n, momento, true)]);
+      if (prioridadAyuno.indexOf(n) >= 0) partes.push([n.vencidos.find(esAyuno).marcadoTarde ? "Ayuno: lo marcó tarde" : "Ayuno sin confirmar", prioridadAyunoHTML(n, momento, true)]);
+      if (prioridadLimpieza.indexOf(n) >= 0) partes.push([n.vencidos.find(esLimpieza).marcadoTarde ? "Preparación de limpieza: la marcó tarde" : "Preparación de limpieza sin confirmar", prioridadLimpiezaHTML(n, momento, true)]);
+      if (noLlegan.indexOf(n) >= 0) { const na = nivelAtraso(n.est, momento);
+        partes.push(["30 minutos o más de atraso", '<ul class="med-datos"><li><strong>Debía llegar:</strong> a las ' + formatoHora(horaLlegada(n.est)) + " horas (" + na.min + " min de atraso" + (na.avisado ? "; avisó que llegaría " + na.avisado + " min tarde" : "") + ")</li></ul>" +
+          '<p><button type="button" class="secundario" data-pestana="hoy">Registrar la llamada en Hoy</button></p>']); }
+      return '<li id="alerta-' + esc(p.id) + '"><h3 class="med-titulo"><strong>' + esc(p.id) + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(n.est.fechaCirugia) + "</h3>" +
+        '<p class="falta-lista"><strong>Falta:</strong> ' + partes.map(function (x) { return '<span class="etiqueta critico">' + esc(x[0]) + "</span>"; }).join(" ") + "</p>" +
+        '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>" +
+        partes.map(function (x, k) { return '<div class="alerta-parte"><h4>' + (k + 1) + ". " + esc(x[0]) + "</h4>" + x[1] + "</div>"; }).join("") + "</li>"; }).join("") + "</ul>"
+      : "<p>No hay pacientes con prioridad alta.</p>") +
+    '<h2 id="titulo-necesita" tabindex="-1">Necesita ayuda (' + deListaPantalla.length + ")</h2>" +
     '<p class="ayuda">Intervención en menos de 24 horas y un paso muy importante sin marcar.</p>' +
     (deListaPantalla.length ? resumen(deListaPantalla) : "<p>Nadie de la lista necesita ayuda en este momento.</p>") +
     (deListaPantalla.some(function (n) { return n.soloLlegada && !n.faltan.length; }) ?
-      '<p class="nota-suave">La etiqueta gris no es urgente: antes de esa hora no hay nada que hacer. Si pasa la hora y no llega, aparecen las alertas de atraso en la Agenda de hoy.</p>' : "");
+      '<p class="nota-suave">La etiqueta gris no es urgente: antes de esa hora no hay nada que hacer. Si pasa la hora y no llega, aparecen las alertas de atraso en Alertas y en la fila de Hoy.</p>' : "");
   if (deGuia.length) alertas += "<h2>Pacientes que usan la guía y necesitan ayuda (" + deGuia.length + ")</h2>" + resumen(deGuia);
-  alertas += "<h2>Pasos muy importantes vencidos sin marcar (" + vencidosAparte.length + ")</h2>" +
+  alertas += '<h2 id="titulo-vencidos" tabindex="-1">Pasos muy importantes vencidos sin marcar (' + vencidosAparte.length + ")</h2>" +
     '<p class="ayuda">Extra: la hora del paso ya pasó y el paciente no lo ha marcado, aunque su intervención sea en más de 24 horas. Así enfermería puede llamar a tiempo.</p>' +
     (vencidosAparte.length ? '<ul class="resumen-ayuda">' + vencidosAparte.map(function (n) {
       const p = n.est.paciente;
       return '<li><a href="#pac-' + esc(p.id) + '" data-ir="' + esc(p.id) + '"><strong>' + esc(p.id) + "</strong></a>" + nombrePaciente(p) + " · intervención " +
         formatoHora(n.est.fechaCirugia) + " del " + formatoDia(n.est.fechaCirugia) + " · Vencido: " +
-        n.vencidos.map(function (f) { return esc(f.titulo) + " (" + esc(f.cuando.charAt(0).toLowerCase() + f.cuando.slice(1)) + ")"; }).join(", ") + "</li>"; }).join("") + "</ul>"
+        n.vencidos.map(function (f) { return esc(f.titulo) + " (" + esc(f.cuando.charAt(0).toLowerCase() + f.cuando.slice(1)) + ")" + (f.marcadoTarde ? " <strong>Lo marcó tarde: confirmar desde cuándo.</strong>" : ""); }).join(", ") + "</li>"; }).join("") + "</ul>"
       : "<p>No hay pasos muy importantes vencidos fuera de la lista anterior.</p>");
   alertas += "<p>Toque el código de un paciente para ver su ficha, registrar la llamada y dejar observaciones.</p>";
   }
-  html += panelPestana("alertas", activa, alertas);
+  html += panelPestana("alertas", activa, function () { return bloqueAvisos + alertas; });   // decisión 213: todas las alertas aquí
 
   // Pestaña Reprogramadas: antes, ahora, motivo y quién la cambió
-  html += panelPestana("reprog", activa, function () { return reprogramadasHTML(reprogramadas); });
+  html += panelPestana("reagendar", activa, function () { return porReagendarHTML(todos, momento) +
+    reprogramadasHTML(porConfirmarFecha(reprogramadas)); });
+  // Decisión 213: las reprogramadas confirmadas quedan solo en el calendario de Próximas, marcadas; aquí, las que falta confirmar
 
   // Pestaña Ayuda: solo los pacientes (o acompañantes) que pidieron que enfermería les llame
   // Decisión 143 (Kathy): "Ayuda" y "Dudas pendientes" en la misma pestaña: primero quién pidió ayuda, después las dudas con el médico
   html += panelPestana("ayuda", activa, function () {
-    return "<h2>Pacientes que solicitaron ayuda (" + solicitaron.length + ")</h2>" +
-      (solicitaron.length ? resumen(solicitaron) + "<p>Toque el código de un paciente para ver su ficha, registrar la llamada y dejar observaciones.</p>"
-        : "<p>Nadie ha pedido que le llamen.</p>") + dudasHTML(todos);
+    // Decisión 193: primero los que faltan por llamar; los ya llamados quedan abajo, como registro
+    return "<h2>Pacientes que solicitaron ayuda (" + ayudaPendiente.length + ")</h2>" +
+      (ayudaPendiente.length ? resumen(ayudaPendiente) + "<p>Toque el código de un paciente para ver su ficha, registrar la llamada y dejar observaciones.</p>"
+        : "<p>" + (solicitaron.length ? "No queda nadie por llamar." : "Nadie ha pedido que le llamen.") + "</p>") +
+      (ayudaLlamados.length ? "<h3>Ya llamados (" + ayudaLlamados.length + ")</h3>" + resumen(ayudaLlamados) : "") + dudasHTML(todos);
   });
 
   html += panelHora() + '<p><a href="#inicio">Volver a la guía del paciente</a></p>';
@@ -1243,10 +1428,17 @@ function formAcompananteEnfHTML(p) {
     '<p><button type="submit">Guardar acompañante</button></p><p id="acenf-estado-' + id + '" role="status"></p></form></details>';
 }
 
+// Decisión 214 (revisión de enfermería, falla 1): si el paciente no puede en la nueva fecha, se le propone el siguiente cupo libre
+function otroCupo(n) {
+  const f = n.est.fechaCirugia; const diaSig = new Date(f.getFullYear(), f.getMonth(), f.getDate() + 1);   // 2.ª revisión: no el mismo día
+  const base = Math.max(cupoReagendar(n.est.paciente.id, ahora()).getTime(), diaSig.getTime());
+  return primerCupoLibre(new Date(base), n.est.paciente.id);
+}
 function reprogramadasHTML(lista) {
-  let html = '<h2 id="titulo-reprog">Intervenciones reprogramadas (' + lista.length + ")</h2>" +
-    "<p>Intervenciones con fecha cambiada. Todos sus pasos ya se recalcularon y el paciente ve el aviso en su guía.</p>";
-  if (!lista.length) return html + "<p>No hay intervenciones reprogramadas.</p>";
+  // Decisión 214: dentro de "Por reagendar"; las confirmadas quedan solo en el calendario de Próximas, marcadas "↻ Reprogramada"
+  let html = '<h3 id="titulo-reprog">Nueva fecha por confirmar con el paciente (' + lista.length + ")</h3>" +
+    "<p>Reprogramadas por enfermería que el paciente todavía no confirma, o que no acepta. Al confirmarla, queda en el calendario de Próximas.</p>";
+  if (!lista.length) return html + "<p>No hay fechas por confirmar.</p>";
   return html + '<ul class="pasos agenda">' + lista.map(function (n) {
     const p = n.est.paciente;
     const c = n.est.cambio;
@@ -1264,6 +1456,8 @@ function reprogramadasHTML(lista) {
       "<p>" + (porEnf ? '<span class="etiqueta">Reprogramada por enfermería</span>' : '<span class="etiqueta">Cambio informado por el centro</span>') +
       " " + cambiados + (cambiados === 1 ? " paso cambió de hora." : " pasos cambiaron de hora.") + "</p>" +
       (porEnf ? confirmacionReprogHTML(p.id, c) : "") +
+      (porEnf && confirmacionReprog(c) === "no-acepta" ? (function () { const o = otroCupo(n); return '<p><strong>Otro cupo libre (simulado):</strong> ' + esc(formatoDiaCompleto(o)) + ", a las " + formatoHora(o) +
+        ' horas.</p><div class="botones"><button type="button" data-otro-cupo="' + esc(p.id) + '" data-cupo="' + esc(aFechaLocal(o)) + '">Proponer ese cupo</button></div>'; })() : "") +
       "<p>Llamar si es necesario: " + contactoHTML(p) + "</p>" +
       (porEnf ? '<p><button type="button" class="secundario" data-deshacer-reprog="' + esc(p.id) + '">Deshacer reprogramación</button></p>' : "") +
       "</li>"; }).join("") + "</ul>";
@@ -1299,7 +1493,7 @@ function confirmacionReprogHTML(id, c) {
 
 // Llamadas del día antes: todos los pacientes que se intervienen mañana, paso por paso
 function verificarPasosHTML(todos, momento) {
-  const manana = todos.filter(function (n) { return esManana(n.est.fechaCirugia, momento); })
+  const manana = todos.filter(function (n) { return esManana(n.est.fechaCirugia, momento) && !n.noRealizada; })
     .sort(function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; });
   const pendientes = manana.filter(function (n) { return !recuperar("verificado-" + n.est.paciente.id, null); });
   const hechas = manana.filter(function (n) { return recuperar("verificado-" + n.est.paciente.id, null); });
@@ -1313,16 +1507,21 @@ function verificarPasosHTML(todos, momento) {
     // Verificación de preparación: en vez de "Necesita ayuda", qué pasos clave faltan y si falta confirmar al acompañante (criterio de Kathy)
     const clave = pasosClaveSinMarcar(n.est);
     const sinAc = acompananteSinConfirmar(p);
-    return '<li class="paso' + (clave.length || sinAc || n.pidio ? " cambio" : "") + '" id="ver-' + esc(p.id) + '" tabindex="-1">' +
+    const tarde = pasosMarcadosTarde(n.est);   // decisión 222 (revisión v55): también aquí se ve lo marcado tarde
+    return '<li class="paso' + (clave.length || sinAc || n.pidio || tarde.length ? " cambio" : "") + '" id="ver-' + esc(p.id) + '" tabindex="-1">' +
       '<p class="titulo"><span class="hora">' + formatoHora(n.est.fechaCirugia) + "</span> · " + esc(p.id) + nombrePaciente(p) + " · " + esc(n.est.procedimiento.nombre) + "</p>" +
       (n.pidio ? '<p><span class="etiqueta critico">Pidió que le llamen</span></p>' : "") +
       (clave.length
         ? "<p><strong>No ha marcado:</strong></p><ul class=\"clave\">" + clave.map(function (x) {
             return '<li><span class="etiqueta critico">' + esc(x.titulo) + "</span> " + esc(x.cuando.charAt(0).toLowerCase() + x.cuando.slice(1)) + "</li>"; }).join("") + "</ul>"
         : '<p class="confirmado">✔ Marcó los pasos clave. Confírmelos en la llamada.</p>') +
+      (tarde.length ? '<ul class="clave">' + tarde.map(function (x) { return '<li><span class="etiqueta critico">' + esc(x.titulo) + "</span> <strong>Lo marcó tarde: confirmar desde cuándo.</strong> " +
+        '<button type="button" class="secundario chico" data-pestana="alertas" data-ir-a="alerta-' + esc(p.id) + '">Ver en Alertas</button></li>'; }).join("") + "</ul>" : "") +
       (sinAc
         ? '<p><span class="etiqueta critico">Acompañante sin confirmar</span> Pregunte quién le acompaña y tome sus datos.</p>' + formAcompananteEnfHTML(p)
-        : "<p>Acompañante: " + nombreAcompanante(p) + "</p>") +
+        : "") +
+      // Decisión 200: teléfonos a la vista, con "Editar teléfonos", también en la llamada del día antes
+      '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>" +
       (n.pidio && n.pidio.duda ? "<p><strong>Duda:</strong> " + esc(n.pidio.duda) + "</p>" : "") +
       '<details class="como"><summary>Ver los ' + n.est.plan.length + " pasos (" + n.est.plan.filter(function (x) { return !x.hecho; }).length + " sin marcar)</summary><ul>" +
         n.est.plan.map(function (x) {
@@ -1332,7 +1531,7 @@ function verificarPasosHTML(todos, momento) {
         ? '<p class="sin-contacto"><strong>✖ No pude contactar</strong> al paciente ni al acompañante (' + formatoHora(new Date(contactoRegistro("diaantes", p.id).hora)) + " horas). Vuelva a intentar.</p>" : "") +
       '<div class="botones"><button type="button" data-verificado="' + esc(p.id) + '">Llamada hecha y pasos verificados</button>' +
       '<button type="button" class="secundario" data-contacto="diaantes" data-id="' + esc(p.id) + '" data-estado="no">No pude contactar</button></div>' +
-      obsHTML(p.id, "-ver") + "</li>"; }).join("") + "</ul>"
+      noSePresentoHTML(p.id) + obsHTML(p.id, "-ver") + "</li>"; }).join("") + "</ul>"
     : "<p>No quedan llamadas pendientes para mañana.</p>";
   html += "<h3>Llamadas hechas (" + hechas.length + ")</h3>";
   html += hechas.length ? '<ul class="lista-hoy">' + hechas.map(function (n) {
@@ -1361,8 +1560,49 @@ function contactoHTML(p) {
   const enlace = function (t) { return '<a href="tel:' + esc(t.replace(/[^\d+]/g, "")) + '">' + esc(t) + "</a>"; };   // solo números en el enlace (los de ejemplo dicen "(ficticio)")
   return '<span class="contacto"><span class="contacto-linea"><strong>Paciente:</strong> ' + (tel ? enlace(tel) : "sin teléfono registrado") + "</span>" +
     '<span class="contacto-linea"><strong>Acompañante' + (a.nombre ? " (" + esc(a.nombre) + (a.parentesco ? ", " + esc(a.parentesco) : "") + ")" : "") + ":</strong> " +
-    (a.telefono ? enlace(a.telefono) : "sin teléfono registrado") + "</span></span>";
+    (a.telefono ? enlace(a.telefono) : "sin teléfono registrado") + "</span>" +
+    // Decisión 200 (Kathy): botón secundario pequeño para corregir los teléfonos sin salir de la tarjeta
+    '<span class="contacto-linea"><button type="button" class="secundario chico editar-tel" data-editar-tel="' + esc(p.id) + '">Editar teléfonos</button></span></span>';
 }
+// Decisión 200: ventana para editar el teléfono del paciente y del acompañante (dialog nativo: Esc cierra y el foco vuelve)
+function abrirEditarTelefonos(id) {
+  const p = pacientePorId(id); if (!p) return;
+  const a = acompanante(p);
+  let d = document.getElementById("dialogo-tel"); if (d) d.remove();
+  d = document.createElement("dialog"); d.id = "dialogo-tel"; d.setAttribute("aria-labelledby", "dialogo-tel-titulo");
+  d.innerHTML = '<form id="form-editar-tel" novalidate><h2 id="dialogo-tel-titulo">Editar teléfonos de ' + esc(id) + "</h2>" +
+    campoTelefonoHTML("edtel-pac", "Teléfono del paciente", "", recuperar("telefono-" + id, "")) +
+    campoTelefonoHTML("edtel-ac", "Teléfono del acompañante" + (a.nombre ? " (" + esc(a.nombre) + (a.parentesco ? ", " + esc(a.parentesco) : "") + ")" : ""), "", a.telefono) +
+    '<p class="ayuda">Si borra un número, queda como "sin teléfono registrado".</p>' +
+    '<div class="botones"><button type="submit">Guardar</button><button type="button" class="secundario" id="edtel-cancelar">Cancelar</button></div>' +
+    '<p role="status" id="edtel-estado"></p></form>';
+  document.body.appendChild(d);
+  const volver = function () { const b = document.querySelector('[data-editar-tel="' + id + '"]'); if (b) b.focus(); };
+  d.addEventListener("close", function () { d.remove(); volver(); });
+  document.getElementById("edtel-cancelar").addEventListener("click", function () { d.close(); });
+  document.getElementById("form-editar-tel").addEventListener("submit", function (e) {
+    e.preventDefault(); e.stopPropagation();
+    const cp = document.getElementById("edtel-pac"), ca = document.getElementById("edtel-ac");
+    const tp = leerTelefono(cp), ta = leerTelefono(ca);
+    cp.removeAttribute("aria-invalid"); ca.removeAttribute("aria-invalid");
+    if (tp === null || ta === null) {
+      const malo = tp === null ? cp : ca;
+      document.getElementById("edtel-estado").textContent = (tp === null ? "Paciente: " : "Acompañante: ") + mensajeTelefono(malo);
+      malo.setAttribute("aria-invalid", "true"); malo.focus(); return;
+    }
+    guardar("telefono-" + id, tp);
+    guardar("acompanante-" + id, Object.assign({}, recuperar("acompanante-" + id, {}), { nombre: a.nombre, parentesco: a.parentesco, telefono: ta }));
+    // Decisión 214 (revisión de enfermería, falla 4): lo que se estaba escribiendo en otro formulario no se pierde al guardar un teléfono
+    const borr = guardarBorradores(); d.close(); mostrar(); restaurarBorradores(borr); volver();
+    decir("Teléfonos guardados.");
+  });
+  d.showModal();
+  document.getElementById("edtel-pac").focus();
+}
+document.addEventListener("click", function (e) {
+  const b = e.target.closest ? e.target.closest("[data-editar-tel]") : null;
+  if (b) abrirEditarTelefonos(b.getAttribute("data-editar-tel"));
+});
 
 // Registro de la llamada: contestó o no se pudo contactar al paciente ni al acompañante (decisión de Kathy).
 // clave: contacto-<motivo>-<id> = { estado: "si" | "no", hora }
@@ -1402,7 +1642,8 @@ function cuposDelCentro() {
 }
 function primerCupoLibre(minima, idPaciente) {
   const ocupados = {};
-  datos.pacientes.forEach(function (pac) { if (pac.id !== idPaciente) ocupados[aFechaLocal(estadoPaciente(pac).fechaCirugia)] = true; });
+  datos.pacientes.forEach(function (pac) { const e = estadoPaciente(pac);   // decisión 217: el cupo de una intervención que no se realizará queda libre
+    if (pac.id !== idPaciente && !intervencionNoRealizada(e)) ocupados[aFechaLocal(e.fechaCirugia)] = true; });
   const horas = cuposDelCentro();
   const dia = new Date(minima.getFullYear(), minima.getMonth(), minima.getDate());
   for (let i = 0; i < 60; i++) {
@@ -1427,16 +1668,16 @@ function esMedicamento(f) { return /medicamento/i.test(f.titulo); }
 function esAyuno(f) { return /última comida/i.test(f.titulo); }
 function esLimpieza(f) { return /preparación de limpieza/i.test(f.titulo); }
 // Decisión 138: igual que el ayuno, para la "Preparación de limpieza" vencida sin marcar
-function prioridadLimpiezaHTML(n, momento) {
+function prioridadLimpiezaHTML(n, momento, sin) {
   const p = n.est.paciente;
   const id = esc(p.id);
   const f = n.vencidos.find(esLimpieza);
   const horas = Math.floor((momento - f.fecha) / 3600000);
   const r = recuperar("limpieza-" + p.id, null);
   const c = contactoRegistro("limpieza", p.id);
-  let html = '<p class="med-titulo"><strong>' + id + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(n.est.fechaCirugia) + "</p>" +
-    '<ul class="med-datos"><li><strong>Preparación de limpieza:</strong> el ' + fechaCorta(f.fecha) + (horas >= 1 ? " (hace " + horas + (horas === 1 ? " hora" : " horas") + ")" : " (hace menos de 1 hora)") + "</li>" +
-    "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>";
+  let html = (sin ? "" : '<p class="med-titulo"><strong>' + id + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(n.est.fechaCirugia) + "</p>") +
+    '<ul class="med-datos"><li><strong>Preparación de limpieza:</strong> el ' + fechaCorta(f.fecha) + (horas >= 1 ? " (hace " + horas + (horas === 1 ? " hora" : " horas") + ")" : " (hace menos de 1 hora)") + "</li>" + lineaTardeHTML(f) +
+    (sin ? "</ul>" : "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>");
   if (r && r.estado === "no") {
     return html + '<p class="sin-contacto" id="limpieza-' + id + '" tabindex="-1"><strong>✖ No tomó la preparación de limpieza</strong> (registrado a las ' + formatoHora(new Date(r.hora)) +
       " horas). Quedó la consulta al médico en Observaciones.</p>" +
@@ -1448,16 +1689,16 @@ function prioridadLimpiezaHTML(n, momento) {
     '<button type="button" class="secundario" data-contacto="limpieza" data-id="' + id + '" data-estado="no">No se pudo contactar al paciente ni al acompañante</button></div>';
 }
 // Decisión 133: tarjeta del ayuno vencido sin marcar (enfermería llama y registra si está en ayuno)
-function prioridadAyunoHTML(n, momento) {
+function prioridadAyunoHTML(n, momento, sin) {
   const p = n.est.paciente;
   const id = esc(p.id);
   const f = n.vencidos.find(esAyuno);
   const horas = Math.floor((momento - f.fecha) / 3600000);
   const r = recuperar("ayuno-" + p.id, null);
   const c = contactoRegistro("ayuno", p.id);
-  let html = '<p class="med-titulo"><strong>' + id + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(n.est.fechaCirugia) + "</p>" +
-    '<ul class="med-datos"><li><strong>Última comida:</strong> hasta el ' + fechaCorta(f.fecha) + (horas >= 1 ? " (hace " + horas + (horas === 1 ? " hora" : " horas") + ")" : " (hace menos de 1 hora)") + "</li>" +
-    "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>";
+  let html = (sin ? "" : '<p class="med-titulo"><strong>' + id + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(n.est.fechaCirugia) + "</p>") +
+    '<ul class="med-datos"><li><strong>Última comida:</strong> hasta el ' + fechaCorta(f.fecha) + (horas >= 1 ? " (hace " + horas + (horas === 1 ? " hora" : " horas") + ")" : " (hace menos de 1 hora)") + "</li>" + lineaTardeHTML(f) +
+    (sin ? "</ul>" : "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>");
   if (r && r.estado === "no") {
     const cf = recuperar("conf-ayuno-" + p.id, null);
     const detalle = cf ? " Respondió " + esc(quienTexto(cf)) + (cf.esta === "si" && cf.desde ? ": en ayuno desde el " + esc(fechaCorta(fechaDesdeISO(cf.desde))) + " horas" : ": no está en ayuno") + "." : "";
@@ -1466,8 +1707,7 @@ function prioridadAyunoHTML(n, momento) {
       '<p><button type="button" class="secundario" data-ayuno="deshacer" data-id="' + id + '">Deshacer</button></p>';
   }
   return html + (c && c.estado === "no" ? '<p class="sin-contacto" id="contacto-ayuno-' + id + '" tabindex="-1"><strong>✖ No se pudo contactar</strong> al paciente ni al acompañante (' + formatoHora(new Date(c.hora)) + " horas). Vuelva a intentar.</p>" : "") +
-    ayunoFlujoHTML(n, f) +
-    '<div class="botones"><button type="button" class="secundario" data-contacto="ayuno" data-id="' + id + '" data-estado="no">No se pudo contactar al paciente ni al acompañante</button></div>';
+    ayunoFlujoHTML(n, f);
 }
 // Decisión 175 (Kathy: "debemos confirmar desde cuándo está en ayuno, la fecha y la hora. Lo mismo que hacemos con el tema del medicamento"):
 // 1. Quién respondió 2. ¿Está en ayuno? 3. Desde qué día y hora. Cumple si empezó el ayuno a la hora de la "Última comida" o antes.
@@ -1482,31 +1722,44 @@ function ayunoFlujoHTML(n, f) {
     '<form class="form-ayuno" data-ayuno-form="' + id + '" novalidate>' +
     '<div class="med-preguntas">' +
     "<fieldset><legend>1. ¿Quién respondió?</legend>" + radio("ay-quien", "paciente", "El paciente") +
-      radio("ay-quien", "acompanante", a.nombre ? esc(a.nombre) + (a.parentesco ? " (" + esc(a.parentesco) + ")" : "") + ", acompañante" : "El acompañante") + "</fieldset>" +
+      radio("ay-quien", "acompanante", (a.nombre ? esc(a.nombre) + (a.parentesco ? " (" + esc(a.parentesco) + ")" : "") + ", acompañante" : "El acompañante") +
+        "") + "</fieldset>" +   // decisión 202 (Kathy): sin el teléfono aquí; ya está a la izquierda, en "Llamar a"
     "<fieldset><legend>2. ¿Está en ayuno?</legend>" + radio("ay-esta", "si", "Sí, está en ayuno") + radio("ay-esta", "no", "No está en ayuno") + "</fieldset></div>" +
     '<label for="ay-desde-' + id + '">3. ¿Desde qué día y hora está en ayuno?</label>' +
-    '<p class="ayuda" id="ay-desde-ayuda-' + id + '">Debía empezar el ayuno a más tardar el ' + fechaCorta(f.fecha) + " horas. Si no está en ayuno, déjelo como está.</p>" +
-    '<input type="datetime-local" id="ay-desde-' + id + '" aria-describedby="ay-desde-ayuda-' + id + '" value="' + aFechaLocal(f.fecha) + '">' +
-    '<p><button type="submit">Guardar</button></p>' +
+    '<p class="ayuda" id="ay-desde-ayuda-' + id + '">Debía empezar el ayuno a más tardar el ' + fechaCorta(f.fecha) + " horas. Si no está en ayuno, déjelo vacío.</p>" +
+    '<input type="datetime-local" id="ay-desde-' + id + '" aria-describedby="ay-desde-ayuda-' + id + '" value="">' +
+    // Decisión 195 (Kathy: "y lo mismo con el ayuno"): "Guardar" y "No se pudo contactar" en la misma fila, al final
+    '<div class="botones"><button type="submit">Guardar</button>' +
+      '<button type="button" class="secundario" data-contacto="ayuno" data-id="' + id + '" data-estado="no">No se pudo contactar al paciente ni al acompañante</button></div>' +
     '<p id="ay-estado-' + id + '" role="status"></p></form></details>';
 }
 // Decisión 104 (Kathy: "mucha información"): datos clave en líneas cortas, sin repetir "Prioridad alta" (ya lo dice el título)
 function fechaCorta(f) { return formatoDiaCompleto(f) + ", " + formatoHora(f); }
-function prioridadMedHTML(n, momento) {
+function prioridadMedHTML(n, momento, sin) {
   const p = n.est.paciente;
   const pasoDatos = pasoMedicamento(n.est.procedimiento);
   return n.vencidos.filter(esMedicamento).map(function (f) {
-    const dias = Math.floor((momento - f.fecha) / 86400000);
+    // Días de calendario (no períodos de 24 h): el 11 a las 09:00, un plazo del 10 a las 09:30 es "ayer", no "hoy"
+    const dias = Math.round((new Date(momento.getFullYear(), momento.getMonth(), momento.getDate()) - new Date(f.fecha.getFullYear(), f.fecha.getMonth(), f.fecha.getDate())) / 86400000);
     const plazo = pasoDatos ? Math.abs(pasoDatos.desfase_horas) : 0;
-    return '<p class="med-titulo"><strong>' + esc(p.id) + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(n.est.fechaCirugia) + "</p>" +
+    return (sin ? "" : '<p class="med-titulo"><strong>' + esc(p.id) + nombrePaciente(p) + "</strong> · Intervención: " + fechaCorta(n.est.fechaCirugia) + "</p>") +
       '<ul class="med-datos">' +
-      "<li><strong>Debía suspender:</strong> desde el " + fechaCorta(f.fecha) + (dias >= 1 ? " (hace " + dias + (dias === 1 ? " día" : " días") + ")" : " (hoy)") +
-        (plazo ? " · " + (plazo % 24 === 0 ? plazo / 24 + " días antes" : plazo + " horas antes") : "") + "</li>" +
-      "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>";
-  }).join("") +
-    medFlujoHTML(n, momento) +
-    // Kathy: los botones de la llamada van al final de la tarjeta, después de registrar lo que respondió
-    botonesContactoHTML("med", p.id, "Contestó: lo hablamos", "No se pudo contactar al paciente ni al acompañante");
+      "<li><strong>Debía suspender:</strong> desde el " + fechaCorta(f.fecha) + (dias >= 2 ? " (hace " + dias + " días)" : dias === 1 ? " (ayer)" : " (hoy)") +
+        (plazo ? " · " + (plazo % 24 === 0 ? plazo / 24 + " días antes" : plazo + " horas antes") : "") + "</li>" + lineaTardeHTML(f) +
+      (recuperar("nota-" + p.id + "-" + f.id, "") ? "<li><strong>Anotó el paciente:</strong> " + esc(recuperar("nota-" + p.id + "-" + f.id, "")) + "</li>" : "") +   // decisión 221
+      (sin ? "</ul>" : "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>");
+  }).join("") + medContactoHTML(p.id) + medFlujoHTML(n, momento);
+}
+// Decisión 195 (Kathy: "elimina el botón Contestó: lo hablamos"): lo que respondió se registra en el formulario.
+// Si no contestó, queda la nota y el formulario sigue abierto para volver a intentar.
+function medContactoHTML(id) {
+  const r = contactoRegistro("med", id);
+  const ident = "contacto-med-" + esc(id);
+  if (r && r.estado === "si") {   // registros anteriores a la decisión 195
+    return '<p class="confirmado" id="' + ident + '" tabindex="-1"><strong>✔ Contestó</strong> a las ' + formatoHora(new Date(r.hora)) + " horas.</p>";
+  }
+  return r && r.estado === "no" ? '<p class="sin-contacto" id="' + ident + '" tabindex="-1"><strong>✖ No se pudo contactar</strong> al paciente ni al acompañante (' +
+    formatoHora(new Date(r.hora)) + " horas). Vuelva a intentar.</p>" : "";
 }
 // Decisión 92 (Kathy): un solo recorrido para el medicamento vencido sin marcar.
 // 1. Quién respondió (paciente o acompañante) 2. ¿Lo suspendió? 3. Desde cuándo.
@@ -1525,20 +1778,24 @@ function medFlujoHTML(n, momento) {
   const radio = function (nombre, valor, texto) {
     return '<label class="opcion"><input type="radio" name="' + nombre + "-" + id + '" value="' + valor + '" data-med-flujo="' + id + '"> <span>' + texto + "</span></label>";
   };
-  return '<details class="como med-flujo"><summary>Registrar lo que respondió</summary>' +
+  // Decisión 195 (Kathy): el registro queda abierto (también después de "No se pudo contactar", para volver a intentar),
+  // la opción del acompañante muestra su teléfono y, si ya está escrito, no se pide de nuevo
+  // Decisión 202 (Kathy): sin repetir el teléfono en la opción; ya está a la izquierda, en "Llamar a"
+  const telAc = "";
+  return '<details class="como med-flujo" open><summary>Registrar lo que respondió</summary>' +
     '<form class="form-med" data-med="' + id + '" novalidate>' +
     '<div class="med-preguntas">' +
     "<fieldset><legend>1. ¿Quién respondió?</legend>" + radio("med-quien", "paciente", "El paciente") +
-      radio("med-quien", "acompanante", a.nombre ? esc(a.nombre) + (a.parentesco ? " (" + esc(a.parentesco) + ")" : "") + ", acompañante" : "El acompañante") + "</fieldset>" +
+      radio("med-quien", "acompanante", (a.nombre ? esc(a.nombre) + (a.parentesco ? " (" + esc(a.parentesco) + ")" : "") + ", acompañante" : "El acompañante") + telAc) + "</fieldset>" +
     "<fieldset><legend>2. ¿Suspendió el medicamento?</legend>" + radio("med-susp", "si", "Sí, ya lo suspendió") + radio("med-susp", "no", "Todavía no lo suspende") + "</fieldset></div>" +
     // Decisión 128 (Kathy: "aquí debería poder también registrar al acompañante"): si respondió el acompañante,
     // la enfermera anota o corrige su nombre, parentesco y teléfono en la misma llamada (es opcional)
-    '<div id="med-ac-box-' + id + '" class="med-ac" hidden><p class="ayuda">Datos del acompañante (opcional, si los da en la llamada):</p>' +
+    (a.telefono ? "" : '<div id="med-ac-box-' + id + '" class="med-ac" hidden><p class="ayuda">Datos del acompañante (opcional, si los da en la llamada):</p>' +
       '<label for="med-ac-nombre-' + id + '">Nombre</label><input type="text" id="med-ac-nombre-' + id + '" autocomplete="off" value="' + esc(a.nombre) + '">' +
       '<label for="med-ac-par-' + id + '">Parentesco</label><input type="text" id="med-ac-par-' + id + '" autocomplete="off" value="' + esc(a.parentesco) + '">' +
-      campoTelefonoHTML("med-ac-tel-" + id, "Teléfono del acompañante", "", a.telefono) + "</div>" +
+      campoTelefonoHTML("med-ac-tel-" + id, "Teléfono del acompañante", "", a.telefono) + "</div>") +
     '<div id="med-desde-box-' + id + '" hidden><label for="med-desde-' + id + '" id="med-desde-label-' + id + '">3. ¿Desde qué día y hora lo suspendió?</label>' +
-      '<input type="datetime-local" id="med-desde-' + id + '" data-med-flujo="' + id + '" value="' + aFechaLocal(med.fecha) + '"></div>' +
+      '<input type="datetime-local" id="med-desde-' + id + '" data-med-flujo="' + id + '" value=""></div>' +
     '<div id="med-resultado-' + id + '" class="med-resultado" aria-live="polite"></div>' +
     '<div id="med-reprog-box-' + id + '" hidden>' +
       '<fieldset><legend>4. Nueva fecha de la intervención</legend>' + radio("med-fecha", "auto", "Usar el cupo propuesto") + radio("med-fecha", "otra", "Proponer otro día y hora") + "</fieldset>" +
@@ -1547,7 +1804,9 @@ function medFlujoHTML(n, momento) {
         '<input type="datetime-local" id="med-otra-' + id + '" aria-describedby="med-otra-ayuda-' + id + '"></div>' +
       '<p class="nota-suave">Cupos simulados: los datos del desafío no traen la agenda de pabellón. Se usan los horarios de los datos, de lunes a viernes, sin topar con otro paciente.</p>' +
     "</div>" +
-    '<p><button type="submit" id="med-boton-' + id + '">Guardar</button></p>' +
+    // Decisión 195: "Guardar" y "No se pudo contactar" en la misma fila, al final (sin "Contestó: lo hablamos")
+    '<div class="botones"><button type="submit" id="med-boton-' + id + '">Guardar</button>' +
+      '<button type="button" class="secundario" data-contacto="med" data-id="' + id + '" data-estado="no">No se pudo contactar al paciente ni al acompañante</button></div>' +
     '<p id="med-estado-' + id + '" role="status"></p></form></details>';
 }
 // Lee el formulario y dice si cumple el tiempo de suspensión
@@ -1564,6 +1823,9 @@ function evaluarMed(id) {
   if (!r.cumple) r.pr = propuestaReprog(id, r.desdeTexto);
   return r;
 }
+// Decisión 221 (revisión v54, falla 6): si todavía no lo suspende, la fecha en que lo suspenderá no puede haber pasado
+const FECHA_MED_PASADA = "Esa fecha ya pasó. Si todavía no lo suspende, escriba desde cuándo lo va a suspender, de ahora en adelante.";
+function fechaMedPasada(r) { return r.susp === "no" && !!r.desde && r.desde.getTime() < ahora().getTime() - UNA_HORA; }
 function actualizarMed(id) {
   const r = evaluarMed(id);
   const caja = document.getElementById("med-desde-box-" + id);
@@ -1581,6 +1843,7 @@ function actualizarMed(id) {
   }
   rep.hidden = true; boton.textContent = "Guardar"; res.innerHTML = "";
   if (!r.desde) return;
+  if (fechaMedPasada(r)) { res.innerHTML = '<p class="alerta-suave"><strong>' + FECHA_MED_PASADA + "</strong></p>"; return; }   // decisión 221
   if (r.cumple) {
     res.innerHTML = '<p class="confirmado"><strong>✔ Cumple el tiempo de suspensión.</strong> Se mantiene la fecha de la intervención.</p>';
     boton.textContent = "Marcar como suspendido y mantener la fecha";
@@ -1610,20 +1873,161 @@ function etiquetaConfirmacion(cambio) {
 }
 
 // Decisión 94 (Kathy): "No se presentó" en vez de "No ingresó", y se pide el motivo
-const MOTIVOS_NO_PRESENTO = ["No contestó / no se pudo contactar", "Se enfermó", "No suspendió el medicamento", "Decidió no operarse", "Problema de traslado", "Otro motivo"];
+// Decisión 212 (Kathy: "cuando marcas no se presentó… se genere como una pestaña nueva… pacientes por reagendar o pendientes de reagendar
+// procedimiento. Y si definitivamente desisten…"): quien no se presentó queda "Por reagendar" hasta que se le dé otra fecha
+// (cupo simulado) o se cierre como "No se realizará", con el motivo.
+const MOTIVOS_NO_SE_REALIZA = ["No quiere el procedimiento", "Lo suspendió el médico tratante", "Se operó en otro centro", "Otro motivo"];
+function porConfirmarFecha(reprogramadas) {
+  return reprogramadas.filter(function (n) { return esReprogramada(n.est) && confirmacionReprog(n.est.cambio) !== "confirmo"; });
+}
+function totalReagendar(todos, reprogramadas, momento) {
+  return porReagendar(todos).length + sinCerrarAnteriores(todos, momento).length + porConfirmarFecha(reprogramadas).length;
+}
+function porReagendar(todos) {
+  return todos.filter(function (n) { const ing = recuperar("ingreso-" + n.est.paciente.id, null);
+    return ing && ing.estado === "no" && !recuperar("no-se-realiza-" + n.est.paciente.id, null); })
+    .sort(function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; });
+}
+// Nueva fecha: el primer cupo libre (simulado) que deja tiempo para toda la preparación (el paso más anticipado)
+function cupoReagendar(idPaciente, momento) {
+  const est = estadoPaciente(pacientePorId(idPaciente));
+  const horas = Math.max.apply(null, est.procedimiento.pasos.map(function (x) { return Math.abs(x.desfase_horas || 0); }).concat([24]));
+  // Decisión 221 (revisión v54, falla 5): si se suspendió antes del día, la nueva fecha no puede quedar antes de la original
+  const f = est.fechaCirugia; const diaSig = new Date(f.getFullYear(), f.getMonth(), f.getDate() + 1);
+  return primerCupoLibre(new Date(Math.max(momento.getTime() + horas * 3600000, diaSig.getTime())), idPaciente);
+}
+function porReagendarHTML(todos, momento) {
+  const lista = porReagendar(todos);
+  const cerrados = todos.filter(function (n) { return recuperar("no-se-realiza-" + n.est.paciente.id, null); });
+  let h = '<h2 id="titulo-reagendar" tabindex="-1">Por reagendar</h2>' +
+    "<p>Cada caso queda aquí hasta que enfermería le dé otra fecha o lo cierre porque la intervención no se realizará.</p>" +
+    sinCerrarHTML(sinCerrarAnteriores(todos, momento)) +
+    "<h3>No se realizó o no se realizará en su fecha (" + lista.length + ")</h3>";
+  h += lista.length ? '<ul class="pasos agenda">' + lista.map(function (n) {
+    const p = n.est.paciente; const id = esc(p.id); const ing = recuperar("ingreso-" + p.id); const cupo = cupoReagendar(p.id, momento);
+    return '<li class="paso" id="reag-' + id + '" tabindex="-1"><p class="titulo">' + esc(p.id) + nombrePaciente(p) + " · " + esc(n.est.procedimiento.nombre) + "</p>" +
+      "<p>" + (ing.antes ? "Estaba para el " : "Era el ") + esc(formatoDiaCompleto(n.est.fechaCirugia)) + ", a las " + formatoHora(n.est.fechaCirugia) + ' horas. <span class="etiqueta critico">' + textoNoRealizo(ing) + "</span>" +
+      (ing.motivo ? " · Motivo: " + esc(ing.motivo) + (ing.detalle ? ". " + esc(ing.detalle) : "") : "") + "</p>" +
+      '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>" +
+      (medSuspendidoOVencido(n.est) ? '<p class="aviso-motivo"><strong>Medicamento:</strong> ' + (n.est.plan.find(esMedicamento).hecho ? "lo marcó como suspendido" : "debía suspenderlo desde el " + esc(fechaCorta(n.est.plan.find(esMedicamento).fecha))) +
+        ". Al llamar, recuérdele que pregunte a su médico qué hacer con el medicamento mientras espera la nueva fecha.</p>" : "") +   // decisión 221
+      // Decisión 214 (revisión de enfermería, falla 3): según el motivo, no se ofrece el cupo de inmediato
+      (ing.motivo === "No quiere operarse" || ing.motivo === "Decidió no operarse" ? '<p class="aviso-motivo"><strong>No quiere operarse.</strong> Confírmelo con el paciente y, si se mantiene, cierre el caso con "No se realizará".</p>'
+        : MOTIVOS_CON_AUTORIZACION.indexOf(ing.motivo) >= 0 && !ing.autorizado ? '<p class="aviso-motivo"><strong>' + esc(ing.motivo) + ".</strong> Esperando al médico: antes de darle otra fecha, el médico tratante debe autorizarla.</p>" +
+          '<div class="botones"><button type="button" data-autorizo="' + id + '">Registrar que el médico autorizó otra fecha</button></div>'
+        : (ing.autorizado ? '<p class="confirmado">✔ El médico autorizó otra fecha (registrado el ' + esc(formatoDia(new Date(ing.autorizado))) + ", " + formatoHora(new Date(ing.autorizado)) + " horas).</p>" : "") +
+          "<p><strong>Primer cupo libre (simulado):</strong> " + esc(formatoDiaCompleto(cupo)) + ", a las " + formatoHora(cupo) + " horas. Deja tiempo para toda la preparación.</p>" +
+          '<div class="botones"><button type="button" data-reagendar="' + id + '" data-cupo="' + esc(aFechaLocal(cupo)) + '">' + "Reagendar en ese cupo</button></div>") +
+      '<p><button type="button" class="secundario chico" data-ingreso="deshacer" data-id="' + id + '">Deshacer "' + textoNoRealizo(ing) + '"</button></p>' +
+      '<details class="como no-se-realiza"' + (ing.motivo === "No quiere operarse" || ing.motivo === "Decidió no operarse" ? " open" : "") + '><summary>No se realizará</summary><form class="form-no-se-realiza" data-no-se-realiza="' + id + '" novalidate><fieldset><legend>¿Por qué no se realizará?</legend>' +
+      MOTIVOS_NO_SE_REALIZA.map(function (m) { return '<label class="opcion"><input type="radio" name="nsr-' + id + '" value="' + esc(m) + '"> <span>' + esc(m) + "</span></label>"; }).join("") +
+      '</fieldset><label for="nsr-det-' + id + '">Detalle</label><p class="ayuda" id="nsr-det-ayuda-' + id + '">Opcional. Si eligió "Otro motivo", escríbalo aquí.</p>' +
+      '<input type="text" id="nsr-det-' + id + '" aria-describedby="nsr-det-ayuda-' + id + '" autocomplete="off">' +
+      '<p><button type="submit" class="secundario">Cerrar: no se realizará</button></p><p id="nsr-estado-' + id + '" role="status"></p></form></details></li>'; }).join("") + "</ul>"
+    : "<p>No hay pacientes por reagendar.</p>";
+  h += "<h3>No se realizará (" + cerrados.length + ")</h3>";
+  h += cerrados.length ? '<ul class="lista-hoy">' + cerrados.map(function (n) { const p = n.est.paciente; const c = recuperar("no-se-realiza-" + p.id);
+    return "<li><p><strong>" + esc(p.id) + "</strong>" + nombrePaciente(p) + " · " + esc(n.est.procedimiento.nombre) + "</p><p>" + esc(c.motivo) + (c.detalle ? ". " + esc(c.detalle) : "") +
+      " (registrado el " + esc(formatoDia(new Date(c.hora))) + ", " + formatoHora(new Date(c.hora)) + ' horas)</p><p><button type="button" class="secundario" data-deshacer-nsr="' + esc(p.id) + '">Deshacer</button></p></li>'; }).join("") + "</ul>"
+    : "<p>Ningún caso cerrado.</p>";
+  return h;
+}
+
+// Decisión 217 (Kathy: "5, arréglalo. Totalmente de acuerdo"): "No se realizó" reemplaza a "No se presentó" y se puede marcar
+// antes del día ("No se realizará en esa fecha"), para que el cupo quede libre para otro paciente.
+const MOTIVOS_SOLO_EL_DIA = ["No llegó y no se pudo contactar", "Llegó muy tarde y no se pudo operar"];
+const MOTIVOS_NO_REALIZO = ["Se enfermó", "Problema de traslado", "No tenía la preparación completa (por ejemplo, el medicamento o el ayuno)",
+  "El médico la suspendió por ahora", "La suspendió el centro", "No quiere operarse", "Otro motivo"];
+const MOTIVOS_CON_AUTORIZACION = ["Se enfermó", "El médico la suspendió por ahora"];   // sin cupo hasta que el médico autorice
+const MOTIVOS_NO_PRESENTO = MOTIVOS_SOLO_EL_DIA.concat(MOTIVOS_NO_REALIZO);   // nombre antiguo, se mantiene para no romper referencias
+function antesDelDia(est, momento) { return est.fechaCirugia >= new Date(momento.getFullYear(), momento.getMonth(), momento.getDate() + 1); }
+function textoNoRealizo(ing) { return ing && ing.antes ? "No se realizará en esa fecha" : "No se realizó"; }
 function noSePresentoHTML(idPaciente) {
-  const id = esc(idPaciente);
-  return '<details class="como no-presento"><summary>No se presentó</summary>' +
-    '<form class="form-nopres" data-nopres="' + id + '" novalidate><fieldset><legend>¿Por qué no se presentó?</legend>' +
-    MOTIVOS_NO_PRESENTO.map(function (m, i) {
+  const id = esc(idPaciente); const est = estadoPaciente(pacientePorId(idPaciente)); const antes = antesDelDia(est, ahora());
+  const motivos = antes ? MOTIVOS_NO_REALIZO : MOTIVOS_NO_PRESENTO;
+  return '<details class="como no-presento"><summary>' + (antes ? "No se realizará en esa fecha" : "No se realizó") + "</summary>" +
+    '<form class="form-nopres" data-nopres="' + id + '" novalidate><fieldset><legend>¿Qué pasó?</legend>' +
+    motivos.map(function (m) {
       return '<label class="opcion"><input type="radio" name="nopres-' + id + '" value="' + esc(m) + '"> <span>' + esc(m) + "</span></label>"; }).join("") +
     "</fieldset>" +
     '<label for="nopres-det-' + id + '">Detalle</label><p class="ayuda" id="nopres-det-ayuda-' + id + '">Opcional. Si eligió "Otro motivo", escríbalo aquí.</p>' +
     '<input type="text" id="nopres-det-' + id + '" aria-describedby="nopres-det-ayuda-' + id + '" autocomplete="off">' +
-    '<p><button type="submit" class="secundario">Registrar que no se presentó</button></p><p id="nopres-estado-' + id + '" role="status"></p></form></details>';
+    (antes ? '<p class="ayuda">El cupo queda libre para otro paciente y el caso pasa a "Por reagendar".</p>' : "") +
+    '<p><button type="submit" class="secundario">' + (antes ? "Registrar que no se realizará en esa fecha" : "Registrar que no se realizó") + '</button></p><p id="nopres-estado-' + id + '" role="status"></p></form></details>';
 }
 
 // Agenda de intervenciones de hoy: quién ya llegó a admisión y quién no ha llegado
+// Decisión 208 (revisión de enfermería, falla 5): una intervención de días anteriores (hasta 7) sin registro de ingreso
+// no desaparece a medianoche; queda "Sin cerrar" hasta que enfermería marque si ingresó o no se presentó.
+function sinCerrarAnteriores(todos, momento) {
+  const inicioHoy = new Date(momento.getFullYear(), momento.getMonth(), momento.getDate());
+  // Decisión 214 (Kathy: "quien no llegó y quedó sin registro… debería quedar pendiente como reagendar"): sin límite de días,
+  // queda a la vista en "Por reagendar" hasta que enfermería registre si ingresó o no se presentó.
+  return todos.filter(function (n) { const f = n.est.fechaCirugia;
+    return f < inicioHoy && !recuperar("ingreso-" + n.est.paciente.id, null); })
+    .sort(function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; });
+}
+function sinCerrarHTML(lista) {
+  if (!lista.length) return "";
+  return '<div class="sin-cerrar"><h3><span class="etiqueta critico">Sin cerrar</span> Intervenciones de días anteriores sin registro de ingreso (' + lista.length + ")</h3>" +
+    '<ul class="lista-hoy">' + lista.map(function (n) { const p = n.est.paciente; const lleg = recuperar("llegada-" + p.id, null);
+      return "<li><p><strong>" + esc(formatoDiaCompleto(n.est.fechaCirugia)) + ", " + formatoHora(n.est.fechaCirugia) + "</strong> · " + esc(p.id) + nombrePaciente(p) + " · " + esc(n.est.procedimiento.nombre) + "</p>" +
+        "<p>" + (lleg ? "Avisó que llegó a las " + formatoHora(new Date(lleg)) + " horas, pero no se registró si ingresó." : "No hay registro de llegada ni de ingreso.") + "</p>" +
+        '<p class="contacto-agenda">' + contactoHTML(p) + "</p>" +
+        '<div class="botones"><button type="button" data-ingreso="si" data-id="' + esc(p.id) + '">Ingresó</button></div>' +
+        noSePresentoHTML(p.id) + "</li>"; }).join("") + "</ul></div>";
+}
+
+// Decisión 210 (Kathy: "lo primero que debería ver son los pacientes que tienen agendados hoy día", "los segundos son las alertas
+// y las alertas prioritarias", "después… los pacientes que tienen que confirmar para el día siguiente"): pestaña "Hoy" en ese orden.
+// Cada fila dice qué falta para cerrarla y, si hay que llamar, trae los teléfonos y dónde registrar la respuesta (decisión 211).
+function estadoLlegadaHoy(n, momento) {
+  const id = n.est.paciente.id; const ing = recuperar("ingreso-" + id, null); const na = nivelAtraso(n.est, momento);
+  if (ing && ing.estado === "si") return ['<span class="etiqueta">✔ Ingresó</span>', "Cerrada"];
+  if (ing) return ['<span class="etiqueta critico">' + textoNoRealizo(ing) + "</span>", "Cerrada"];
+  if (recuperar("llegada-" + id, null)) return ['<span class="etiqueta">Llegó al centro</span>', "Para cerrar falta: marcar Ingresó"];
+  if (na && na.nivel === "leve") return [etiquetaAtraso(na), "Esperar. Para cerrar falta: Ingresó o No se realizó"];
+  if (na) return [etiquetaAtraso(na), vieneEnCamino(id) ? "Viene en camino. Para cerrar falta: Ingresó o No se realizó" : "Llamar. Para cerrar falta: Ingresó o No se realizó"];
+  if (recuperar("atraso-" + id, null)) return ['<span class="etiqueta">Avisó atraso: ' + textoAtraso(recuperar("atraso-" + id).min) + "</span>", "Esperar. Para cerrar falta: Ingresó o No se realizó"];
+  return ["Aún no es su hora de llegada", "Para cerrar falta: Ingresó o No se realizó"];
+}
+// Decisión 211 (Kathy: "como acá con esta visión yo llamo al paciente"): si va atrasado, en la misma fila están los teléfonos
+// y dónde registrar la respuesta ("Viene en camino" o "Ya llegó, lo confirmé por teléfono"), además de "Ingresó" y "No se presentó".
+function pendientesClinicosHTML(n) {   // decisión 215 (falla 1): lo clínico sin confirmar se ve en la fila aunque esté cerrada
+  const vistos = {}; const l = [];
+  (n.vencidos || []).concat(n.faltan || []).forEach(function (f) { if ((esMedicamento(f) || esAyuno(f) || esLimpieza(f) || f.critico) && !vistos[f.id]) { vistos[f.id] = true; l.push(f.titulo); } });
+  return l.length ? '<p><span class="etiqueta critico">Sin confirmar: ' + esc(l.join(", ").toLowerCase()) + '</span> <button type="button" class="secundario chico" data-pestana="alertas">Ver en Alertas</button></p>' : "";
+}
+function queHacerHoyHTML(n, momento, e) {
+  const p = n.est.paciente; const id = esc(p.id);
+  if (e[1] === "Cerrada") return "Cerrada" + pendientesClinicosHTML(n);
+  const na = nivelAtraso(n.est, momento); const r = contactoRegistro("llegada", p.id);
+  let h = "<p>" + esc(e[1]) + "</p>";
+  if (na && !recuperar("llegada-" + p.id, null)) {
+    if (r && r.estado === "si") h += '<p class="confirmado">✔ Llamado: viene en camino (' + formatoHora(new Date(r.hora)) + " horas).</p>";
+    else h += '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>" +
+      '<p class="botones-fila"><button type="button" class="chico" data-contacto="llegada" data-id="' + id + '" data-estado="si">Viene en camino</button>' +
+      ' <button type="button" class="secundario chico" data-llego-tel="' + id + '">Ya llegó (lo confirmé por teléfono)</button></p>';
+  }
+  return h + '<p class="botones-fila"><button type="button" class="chico" data-ingreso="si" data-id="' + id + '">Ingresó</button>' +
+    ' <button type="button" class="secundario chico" data-abrir-nopres="' + id + '">No se realizó</button></p>';
+}
+// Decisión 213 (Kathy: "en la primera pestaña tiene que mostrar los pacientes de hoy. Cuando yo me muevo a alertas, ahí… todas las alertas"):
+// "Hoy" muestra solo a los pacientes de hoy, las intervenciones de días anteriores sin cerrar y, plegado, el detalle de llegadas.
+function panelHoyHTML(todos, momento) {
+  const hoy = todos.filter(function (n) { return mismoDia(n.est.fechaCirugia, momento); })
+    .sort(function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; });
+  const fd = formatoDiaCompleto(momento);
+  let h = '<section class="hoy-1" aria-labelledby="t-hoy-1"><h2 id="t-hoy-1">Pacientes de hoy, ' + esc(fd) + " (" + hoy.length + ")</h2>";
+  h += hoy.length ? '<table class="tabla-hoy"><thead><tr><th scope="col">Intervención</th><th scope="col">Paciente</th><th scope="col">Debe llegar</th><th scope="col">Estado</th><th scope="col">Qué hacer</th></tr></thead><tbody>' +
+    hoy.map(function (n) { const p = n.est.paciente; const e = estadoLlegadaHoy(n, momento); const debe = horaLlegada(n.est);
+      return '<tr id="fila-hoy-' + esc(p.id) + '" tabindex="-1"><td><strong>' + formatoHora(n.est.fechaCirugia) + "</strong></td><td>" + esc(p.id) + nombrePaciente(p) + "<br><span class=\"chico-texto\">" + esc(n.est.procedimiento.nombre) + "</span>" + registroEnfermeriaHTML(p.id) + "</td><td>" + (debe ? formatoHora(debe) : "—") + "</td><td>" + e[0] + "</td><td>" + queHacerHoyHTML(n, momento, e) + (e[1] !== "Cerrada" ? pendientesClinicosHTML(n) : "") + "</td></tr>"; }).join("") + "</tbody></table>"
+    : "<p>No hay intervenciones hoy.</p>";
+  h += "</section>";
+  if (hoy.length) h += '<details class="hoy-detalle"><summary>Abrir el detalle de llegadas de hoy: atrasos avisados, ingresos y "No se realizó"</summary>' + agendaHoyHTML(todos, momento) + "</details>";
+  return h;
+}
+
 function agendaHoyHTML(todos, momento) {
   const hoy = todos.filter(function (n) { return mismoDia(n.est.fechaCirugia, momento); })
     .sort(function (x, y) { return x.est.fechaCirugia - y.est.fechaCirugia; });
@@ -1665,17 +2069,73 @@ function agendaHoyHTML(todos, momento) {
     return '<li class="confirmado">' + linea(n) + "<p>✔ Ingresó a las " + formatoHora(f) + " horas</p>" +
       '<p><button type="button" class="secundario" data-ingreso="deshacer" data-id="' + esc(n.est.paciente.id) + '">Deshacer</button></p></li>'; }).join("") + "</ul>"
     : "<p>Todavía no ingresa nadie.</p>";
-  html += "<h3>No se presentaron (" + noIngresaron.length + ")</h3>";
+  html += "<h3>No se realizó (" + noIngresaron.length + ")</h3>";
   html += noIngresaron.length ? '<ul class="lista-hoy">' + noIngresaron.map(function (n) {
     const f = new Date(ing(n).hora);
-    return "<li>" + linea(n) + '<p><span class="etiqueta critico">No se presentó</span> registrado a las ' + formatoHora(f) + " horas</p>" +
+    return "<li>" + linea(n) + '<p><span class="etiqueta critico">' + textoNoRealizo(ing(n)) + "</span> registrado a las " + formatoHora(f) + " horas</p>" +
       (ing(n).motivo ? "<p><strong>Motivo:</strong> " + esc(ing(n).motivo) + (ing(n).detalle ? ". " + esc(ing(n).detalle) : "") + "</p>" : "") +
       '<p><button type="button" class="secundario" data-ingreso="deshacer" data-id="' + esc(n.est.paciente.id) + '">Deshacer</button></p></li>'; }).join("") + "</ul>"
-    : "<p>Nadie marcado como que no se presentó.</p>";
+    : "<p>Ninguna intervención marcada como no realizada.</p>";
   return html + "</div></div></section>";
 }
 
 // Una intervención en la agenda de enfermería: hora, estado y lo que hay que hacer
+// Decisión 214 (Kathy: "que al menos registre las acciones de enfermería que se han hecho. Contactar, llamar, todas esas cosas.
+// El registro clínico propiamente tal… no corresponde al desafío"). Se arma solo con lo que enfermería ya marcó en la guía.
+// Es un registro propio de la guía (simulado); conectarlo con la ficha clínica electrónica es un paso futuro.
+const NOMBRE_CONTACTO = { med: "Llamada por el medicamento", ayuno: "Llamada por el ayuno", limpieza: "Llamada por la preparación de limpieza",
+  llegada: "Llamada por la llegada", general: "Llamada", diaantes: "Llamada del día antes", duda: "Llamada por la duda" };
+// Lo ya registrado se guarda en bitacora-<id> antes de que un cambio de fecha borre las marcas; "Deshacer" también deja constancia.
+function archivarAcciones(id, extra) {
+  const b = recuperar("bitacora-" + id, []) || [];
+  const ya = {}; b.forEach(function (e) { ya[e.hora + e.texto] = true; });
+  accionesActuales(id).forEach(function (e) { const h = e.hora.toISOString(); if (!ya[h + e.texto]) { b.push({ hora: h, texto: e.texto }); ya[h + e.texto] = true; } });
+  if (extra) b.push({ hora: ahora().toISOString(), texto: extra });
+  guardar("bitacora-" + id, b.slice(-300));
+}
+function accionesEnfermeria(id) {
+  const ya = {}; const l = [];
+  (recuperar("bitacora-" + id, []) || []).forEach(function (e) { ya[e.hora + e.texto] = true; l.push({ hora: new Date(e.hora), texto: e.texto }); });
+  accionesActuales(id).forEach(function (e) { if (!ya[e.hora.toISOString() + e.texto]) l.push(e); });
+  return l.sort(function (x, y) { return x.hora - y.hora; });
+}
+function accionesActuales(id) {
+  const est = estadoPaciente(pacientePorId(id)); const l = [];
+  const add = function (hora, texto) { if (hora) l.push({ hora: new Date(hora), texto: texto }); };
+  Object.keys(NOMBRE_CONTACTO).forEach(function (m) { const c = recuperar("contacto-" + m + "-" + id, null);
+    if (c) add(c.hora, NOMBRE_CONTACTO[m] + ": " + (c.estado === "si" ? (m === "llegada" ? "contestó, viene en camino." : "contestó.") : "no se pudo contactar al paciente ni al acompañante.")); });
+  const porEnf = recuperar("por-enf-" + id, {}) || {};
+  Object.keys(porEnf).forEach(function (k) { const paso = est.plan.find(function (x) { return x.id === k; });
+    add(porEnf[k].hora, "Confirmó " + (paso ? "«" + paso.titulo + "»" : "un paso") + ": " + String(porEnf[k].detalle).replace(/con usted/g, "con el paciente")); });
+  const cm = recuperar("conf-med-" + id, null);
+  if (cm && !Object.keys(porEnf).some(function (k) { const x = est.plan.find(function (y) { return y.id === k; }); return x && esMedicamento(x); }))
+    add(cm.hora, "Llamada por el medicamento: habló con " + (cm.quien === "acompanante" ? "el acompañante" + (cm.nombre ? " " + cm.nombre : "") : "el paciente") + "; la suspensión no cumple el plazo indicado.");
+  const ca = recuperar("conf-ayuno-" + id, null);
+  if (ca && ca.esta !== "si") add(ca.hora, "Llamada por el ayuno: habló con " + (ca.quien === "acompanante" ? "el acompañante" + (ca.nombre ? " " + ca.nombre : "") : "el paciente") + "; no está en ayuno.");
+  const v = recuperar("verificado-" + id, null); if (v) add(v, "Llamada del día antes registrada como hecha.");
+  (recuperar("obs-" + id, []) || []).forEach(function (o) { add(o.hora, "Observación: " + o.texto);
+    if (o.resuelta) add(o.resuelta, "Duda resuelta" + (o.respuesta ? " (" + o.respuesta + ")" : "") + "; se avisó " + (o.aviso === "acompanante" ? "al acompañante." : "al paciente.")); });
+  const c = est.cambio;
+  if (c && c.por === "enfermeria") add(c.hora, "Reprogramó la intervención para el " + formatoDiaCompleto(est.fechaCirugia) + ", " + formatoHora(est.fechaCirugia) + " horas. Motivo: " + c.motivo + ".");
+  if (c) (c.historial || []).forEach(function (x) { add(x.hora, "El paciente no aceptó la fecha del " + formatoDiaCompleto(new Date(x.nuevo_inicio)) + "; se propuso otro cupo."); });
+  if (c && c.confirmadoPor) add(c.confirmacionHora || c.hora, "Nueva fecha confirmada (" + c.confirmadoPor + ").");
+  if (c && c.confirmacion === "no-acepta") add(c.confirmacionHora || c.hora, "Quedó registrado que el paciente no acepta la nueva fecha.");
+  if (recuperar("llegada-por-" + id, "") === "enfermeria") add(recuperar("llegada-" + id, null), "Confirmó por teléfono que el paciente llegó.");
+  const ing = recuperar("ingreso-" + id, null);
+  if (ing) add(ing.hora, ing.estado === "si" ? "Registró el ingreso." : "Registró que la intervención " + (ing.antes ? "no se realizará en esa fecha" : "no se realizó") + ". Motivo: " + (ing.motivo || "sin motivo") + (ing.detalle ? " (" + ing.detalle + ")" : "") + ".");
+  const nsr = recuperar("no-se-realiza-" + id, null);
+  if (nsr) add(nsr.hora, "Cerró el caso: no se realizará. Motivo: " + nsr.motivo + (nsr.detalle ? " (" + nsr.detalle + ")" : "") + ".");
+  return l.sort(function (x, y) { return x.hora - y.hora; });
+}
+function registroEnfermeriaHTML(id) {
+  const est = estadoPaciente(pacientePorId(id)); const p = est.paciente; const l = accionesEnfermeria(id);
+  return '<details class="registro-enf"><summary>Registro de acciones de enfermería (' + l.length + ")</summary>" +
+    '<p class="chico-texto"><strong>' + esc(p.id) + "</strong>" + nombrePaciente(p) + " · " + esc(est.procedimiento.nombre) + " · intervención programada: " +
+    esc(formatoDiaCompleto(est.fechaCirugia)) + ", " + formatoHora(est.fechaCirugia) + " horas · enfermería: sesión de demostración.</p>" +
+    (l.length ? '<ol class="registro-lista">' + l.map(function (x) { return "<li><strong>" + esc(formatoDia(x.hora)) + ", " + formatoHora(x.hora) + "</strong> " + esc(x.texto) + "</li>"; }).join("") + "</ol>"
+      : "<p>Todavía no hay acciones de enfermería registradas.</p>") +
+    '<p class="ayuda">Se llena solo con lo que se marca en esta guía. Es una simulación: no es el registro clínico ni está conectado a la ficha clínica electrónica (eso sería un paso siguiente).</p></details>';
+}
 function tarjetaAgenda(n, momento) {
   const p = n.est.paciente;
   const manana = esManana(n.est.fechaCirugia, momento);
@@ -1694,8 +2154,14 @@ function tarjetaAgenda(n, momento) {
   if (verificado) etiquetas.push('<span class="etiqueta">✔ Llamada del día antes hecha</span>');
   const na = nivelAtraso(n.est, momento);
   if (na) etiquetas.push(etiquetaAtraso(na));
-  const ingreso = mismoDia(n.est.fechaCirugia, momento) ? recuperar("ingreso-" + p.id, null) : null;
-  if (ingreso) etiquetas.push(ingreso.estado === "si" ? '<span class="etiqueta">✔ Ingresó</span>' : '<span class="etiqueta critico">No se presentó' + (ingreso.motivo ? ": " + esc(ingreso.motivo.toLowerCase()) : "") + "</span>");
+  // Decisión 215: también en días anteriores se ve qué pasó (antes decía "Sin alertas" y se contradecía con Por reagendar)
+  const yaPaso = n.est.fechaCirugia < new Date(momento.getFullYear(), momento.getMonth(), momento.getDate());
+  const ingreso = recuperar("ingreso-" + p.id, null);   // decisión 217: también antes del día
+  const nsr = recuperar("no-se-realiza-" + p.id, null);
+  if (nsr) etiquetas.push('<span class="etiqueta">No se realizará: ' + esc(nsr.motivo.toLowerCase()) + "</span>");
+  else if (yaPaso && !ingreso) etiquetas.push('<span class="etiqueta critico">Sin registro de ingreso: ver Por reagendar</span>');
+  else if (yaPaso && ingreso && ingreso.estado === "no") etiquetas.push('<span class="etiqueta critico">Por reagendar</span>');
+  if (ingreso) etiquetas.push(ingreso.estado === "si" ? '<span class="etiqueta">✔ Ingresó</span>' : '<span class="etiqueta critico">' + textoNoRealizo(ingreso) + (ingreso.motivo ? ": " + esc(ingreso.motivo.toLowerCase()) : "") + "</span>");
   else if (mismoDia(n.est.fechaCirugia, momento) && recuperar("llegada-" + p.id, null)) etiquetas.push('<span class="etiqueta">Avisó que llegó</span>');
   else if (mismoDia(n.est.fechaCirugia, momento) && recuperar("atraso-" + p.id, null)) etiquetas.push('<span class="etiqueta">Avisó atraso: ' + textoAtraso(recuperar("atraso-" + p.id).min) + "</span>");
   if (esReprogramada(n.est)) { etiquetas.push('<span class="etiqueta">Reprogramada</span>'); etiquetas.push(etiquetaConfirmacion(n.est.cambio)); }
@@ -1708,9 +2174,9 @@ function tarjetaAgenda(n, momento) {
   let html = '<li class="paso' + (n.faltan.length || n.pidio ? " cambio" : "") + '" id="pac-' + esc(p.id) + '" tabindex="-1">' +
     '<p class="titulo"><span class="hora">' + formatoHora(n.est.fechaCirugia) + "</span> · " + esc(p.id) + nombrePaciente(p) + " · " + esc(n.est.procedimiento.nombre) + "</p>" +
     "<p>" + etiquetas.join(" ") + "</p>" +
-    (esReprogramada(n.est) ? '<p class="confirmado"><strong>Reprogramada por enfermería</strong> (no se cumplió la suspensión del medicamento). Antes: ' +
+    (esReprogramada(n.est) ? '<p class="confirmado"><strong>Reprogramada por enfermería</strong> (' + esc((n.est.cambio.motivo || "sin motivo registrado").charAt(0).toLowerCase() + (n.est.cambio.motivo || "sin motivo registrado").slice(1)) + '). Antes: ' +
       esc(textoCirugia(n.est.fechaOriginal).toLowerCase()) + '.</p><p><button type="button" class="secundario" data-deshacer-reprog="' + esc(p.id) + '">Deshacer reprogramación</button></p>' : "") +
-    (p.acompanante ? "<p>Acompañante: " + nombreAcompanante(p) + "</p>" : "");
+    '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>";   // decisión 200
 
   if (n.pidio) {
     html += "<p><strong>Pidió que le llamen</strong> a las " + formatoHora(new Date(n.pidio.hora)) + " del " + formatoDia(new Date(n.pidio.hora)) + ".</p>" +
@@ -1721,11 +2187,12 @@ function tarjetaAgenda(n, momento) {
     html += "<p><strong>No ha marcado:</strong></p><ul>" + n.faltan.map(function (f) {
       return "<li>" + esc(f.titulo) + " (" + esc(f.cuando.charAt(0).toLowerCase() + f.cuando.slice(1)) + ")" +
         (f.fecha > momento ? " · <em>todavía no es la hora: recordar</em>" : "") + "</li>"; }).join("") + "</ul>" +
-      "<p>Faltan " + Math.max(0, Math.floor((n.est.fechaCirugia - momento) / 3600000)) + " horas para la intervención.</p>";
+      (function () { const h = Math.floor((n.est.fechaCirugia - momento) / 3600000);   // decisión 215: "Falta 1 hora", no "Faltan 1 horas"
+        return n.est.fechaCirugia <= momento ? "" : h < 1 ? "<p>Falta menos de 1 hora para la intervención.</p>" : "<p>" + (h === 1 ? "Falta 1 hora" : "Faltan " + h + " horas") + " para la intervención.</p>"; })();
   }
   if ((n.faltan.length || n.pidio) && !manana && !verificado) {   // el día antes, una sola llamada cubre todo (botón de abajo)
     // Los datos no traen teléfonos: la enfermera llama desde la ficha y registra aquí que ya llamó
-    html += n.llamado
+    html += (n.faltan.length ? n.llamadoVigente : n.llamado)   // decisión 221
       ? '<p class="confirmado"><strong>✔ Llamado</strong> a las ' + formatoHora(new Date(n.llamado)) + " del " + formatoDia(new Date(n.llamado)) + "</p>" +
         '<p><button type="button" class="secundario" data-llamado="' + esc(p.id) + '" data-deshacer="1">Deshacer</button></p>'
       : (contactoRegistro("general", p.id) && contactoRegistro("general", p.id).estado === "no"
@@ -1736,7 +2203,9 @@ function tarjetaAgenda(n, momento) {
   if (manana && !verificado) {
     html += '<p><button type="button" class="secundario" data-pestana="llamar">Verificar su preparación (llamada del día antes)</button></p>';
   }
-  return html + obsHTML(p.id) + "</li>";
+  // Decisión 217: desde la ficha se puede registrar, antes del día, que no se realizará en esa fecha
+  if (antesDelDia(n.est, momento) && !recuperar("ingreso-" + p.id, null) && !recuperar("no-se-realiza-" + p.id, null)) html += noSePresentoHTML(p.id);
+  return html + obsHTML(p.id) + registroEnfermeriaHTML(p.id) + "</li>";
 }
 
 // Panel para demostrar la app en el Build Day (no es parte de lo que ve el paciente real)
@@ -1773,6 +2242,31 @@ function enlacePlan(est) {
 }
 
 // Decisión 149: paciente.html marca la pestaña como "solo paciente" (demo.html lo quita)
+// Decisión 204 (Kathy: "desmarcar los pasos ya hechos e indicar que como el procedimiento se cambió, los pasos también cambiaron"):
+// si cambia la fecha o la hora, todos los pasos quedan sin marcar. Lo marcado antes no se borra del registro: queda en el cambio.
+function reiniciarPasosPorCambio(id) {
+  const p = pacientePorId(id); if (!p) return [];
+  const antes = recuperar("marcados-" + id, marcadosIniciales(p)).slice();
+  archivarAcciones(id);   // decisión 214: el registro de acciones de enfermería no se pierde al cambiar la fecha
+  guardar("marcados-" + id, []);   // lista vacía (no borrar la clave: si no, volverían las marcas de los datos de ejemplo)
+  ["por-enf-", "visto-enf-", "tarde-", "conf-med-", "conf-ayuno-", "ayuno-", "limpieza-", "verificado-", "llegada-", "llegada-por-", "atraso-",
+     "contacto-med-", "contacto-ayuno-", "contacto-limpieza-", "contacto-llegada-", "contacto-general-", "contacto-diaantes-", "llamado-"]
+    .forEach(function (k) { almacen.removeItem(k + id); });
+  return antes;
+}
+// Al deshacer el cambio (solo en la demostración o "Deshacer reprogramación"), vuelven las marcas que tenía
+function restaurarMarcasDelCambio(id) {
+  const c = recuperar("cambio-" + id, null);
+  if (c && Array.isArray(c.marcadosAntes)) guardar("marcados-" + id, c.marcadosAntes);
+}
+function avisoPasosDesmarcadosHTML(est, enLinea) {
+  const c = est.cambio;
+  if (!c || !c.pasosDesmarcados) return "";
+  if (enLinea) return ' <span class="aviso-desmarcados">Sus pasos quedaron sin marcar: márquelos de nuevo al hacerlos.</span>';
+  // Decisión 220 (R2): una línea. Antes eran tres y la fecha del siguiente paso quedaba a 736 px
+  return '<p class="aviso-desmarcados">Sus pasos quedaron sin marcar: márquelos de nuevo al hacerlos.</p>';
+}
+
 // Decisión 165 (Kathy): en el enlace de prueba la persona parte de cero, sin pasos marcados. Los datos de ejemplo
 // del desafío traen pasos ya marcados (por ejemplo "Preparar sus documentos" de PAC-062); en la demo se mantienen (CA7).
 function marcadosIniciales(paciente) {
@@ -2026,9 +2520,23 @@ main.addEventListener("submit", function (e) {
     decir("Anotación guardada.");
   }
   if (e.target.id === "form-ayuda") {
-    guardar("ayuda-" + recuperar("paciente"), {
+    const idP = recuperar("paciente"); const quien = e.target.querySelector('input[name="quien"]:checked').value;
+    const campoTel = document.getElementById("ayuda-tel");
+    if (campoTel) {   // decisión 219: sin teléfono no se puede llamar
+      const ac = acompanante(pacientePorId(idP));
+      const tiene = quien === "acompanante" ? ac.telefono : recuperar("telefono-" + idP, "");
+      const v = leerTelefono(campoTel); const est0 = document.getElementById("ayuda-estado");
+      campoTel.removeAttribute("aria-invalid");
+      if (v === null || (!v && !tiene)) {
+        est0.textContent = v === null ? mensajeTelefono(campoTel) : "Escriba el teléfono al que le llamamos" + (quien === "acompanante" ? " (de su acompañante)." : ".");
+        campoTel.setAttribute("aria-invalid", "true"); campoTel.focus(); return;
+      }
+      if (v) { if (quien === "acompanante") guardar("acompanante-" + idP, Object.assign({}, recuperar("acompanante-" + idP, {}), { nombre: ac.nombre, parentesco: ac.parentesco, telefono: v }));
+        else guardar("telefono-" + idP, v); }
+    }
+    guardar("ayuda-" + idP, {
       hora: ahora().toISOString(),
-      quien: e.target.querySelector('input[name="quien"]:checked').value,
+      quien: quien,
       duda: document.getElementById("duda").value.trim()
     });
     mostrar();
@@ -2046,9 +2554,7 @@ main.addEventListener("submit", function (e) {
     // Decisión 122: "Próximas intervenciones" se dibuja solo al abrirla y por tramos de días; se amplía hasta la fecha del paciente
     const est = pac ? estadoPaciente(pac) : null;
     if (est) {
-      const m = ahora(); const hoy0 = new Date(m.getFullYear(), m.getMonth(), m.getDate());
-      const dif = Math.ceil((est.fechaCirugia - hoy0) / 86400000) + 1;
-      if (dif > diasProximas) diasProximas = Math.ceil(dif / 7) * 7;
+      semanaEnf = Math.round((lunesDe(est.fechaCirugia) - lunesDe(ahora())) / (7 * 86400000));   // decisión 213: la semana de esa intervención
       guardar("pestana-enf", "verif");
       mostrar();
     }
@@ -2087,7 +2593,7 @@ main.addEventListener("submit", function (e) {
       registrarPorEnfermeria(id, paso.id, "confirmó por teléfono " + conQuien + " que está en ayuno desde el " + formatoDiaCompleto(desde) + " a las " + formatoHora(desde) + " horas.");
       almacen.removeItem("ayuno-" + id);
       mostrar();
-      const t = document.getElementById("titulo-ayuno") || main.querySelector("h1"); if (t) t.focus();
+      const t = document.getElementById("titulo-prioridad") || main.querySelector("h1"); if (t) t.focus();
       decir("Registrado: " + id + " está en ayuno desde el " + formatoDiaCompleto(desde) + " a las " + formatoHora(desde) + " horas. Cumple el ayuno.");
       return;
     }
@@ -2111,7 +2617,8 @@ main.addEventListener("submit", function (e) {
     if (!r.susp) { estado.textContent = "Marque si suspendió el medicamento."; primero("med-susp").focus(); return; }
     if (!r.desde) { estado.textContent = "Escriba el día y la hora."; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
     if (r.susp === "si" && r.desde > ahora()) { estado.textContent = "Esa fecha todavía no llega. Escriba desde cuándo lo suspendió."; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
-    if (r.quien === "acompanante") {   // decisión 128: guarda los datos del acompañante que se tomaron en la llamada
+    if (fechaMedPasada(r)) { estado.textContent = FECHA_MED_PASADA; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }   // decisión 221
+    if (r.quien === "acompanante" && document.getElementById("med-ac-tel-" + id)) {   // decisión 128 (195: solo si faltaba el teléfono)
       const campoTel = document.getElementById("med-ac-tel-" + id);
       campoTel.removeAttribute("aria-invalid");
       const tel = leerTelefono(campoTel);
@@ -2145,18 +2652,33 @@ main.addEventListener("submit", function (e) {
       const ocupado = datos.pacientes.some(function (pac) { return pac.id !== id && aFechaLocal(estadoPaciente(pac).fechaCirugia) === aFechaLocal(nueva); });
       if (ocupado) return mal("Ese día y hora ya tiene otra intervención. Elija otro horario.");
     }
-    // Se guarda igual que un cambio de fecha (R3): la app recalcula todos los pasos y el paciente ve qué cambió
+    // Se guarda igual que un cambio de fecha (R3): la app recalcula todos los pasos y el paciente ve qué cambió.
+    // Decisión 204: antes, todos los pasos quedan sin marcar (lo de abajo es la confirmación para la fecha nueva)
+    const cambioAnterior = recuperar("cambio-" + id, null);   // decisión 208: "Deshacer" vuelve a este cambio, no a la fecha original
+    const antesReprog = reiniciarPasosPorCambio(id);
     guardar("cambio-" + id, { paciente_id: id, nuevo_inicio: aFechaLocal(nueva), motivo: "No se cumplió la suspensión del medicamento",
-      por: "enfermeria", desde: r.desdeTexto, eleccion: r.fecha, confirmacion: "pendiente", hora: ahora().toISOString() });
-    guardar("conf-med-" + id, conf);
-    guardar("contacto-med-" + id, { estado: "si", hora: ahora().toISOString() });
+      por: "enfermeria", desde: r.desdeTexto, eleccion: r.fecha, confirmacion: "pendiente", hora: ahora().toISOString(),
+      marcadosAntes: antesReprog, pasosDesmarcados: antesReprog.length, cambioAnterior: cambioAnterior });
+    guardar("conf-med-" + id, conf);   // la llamada queda en el registro del cambio; no se guarda "contestó" para que una nueva falta vuelva a avisar
     // Si ya lo suspendió (aunque tarde), ese paso queda hecho
     if (r.susp === "si") { marcarPaso(id, r.med.id, true);
       registrarPorEnfermeria(id, r.med.id, "registró que usted lo suspendió desde el " + formatoDiaCompleto(r.desde) + " a las " + formatoHora(r.desde) + " horas (" + conQuien + ")."); }
-    guardar("pestana-enf", "reprog");
+    guardar("pestana-enf", "reagendar");
     mostrar();
     const t = document.getElementById("rep-" + id); if (t) t.focus();
     decir("Nueva fecha propuesta: " + formatoDiaCompleto(nueva) + " a las " + formatoHora(nueva) + " horas. Falta que el paciente la confirme.");
+  }
+  if (e.target.classList && e.target.classList.contains("form-no-se-realiza")) {   // decisión 212
+    const id = e.target.getAttribute("data-no-se-realiza");
+    const elegido = e.target.querySelector('input[type="radio"]:checked');
+    const det = document.getElementById("nsr-det-" + id); const estado = document.getElementById("nsr-estado-" + id);
+    det.removeAttribute("aria-invalid");
+    if (!elegido) { estado.textContent = "Marque el motivo."; e.target.querySelector('input[type="radio"]').focus(); return; }
+    if (elegido.value === "Otro motivo" && !det.value.trim()) { estado.textContent = "Escriba cuál es el otro motivo."; det.setAttribute("aria-invalid", "true"); det.focus(); return; }
+    guardar("no-se-realiza-" + id, { motivo: elegido.value === "Otro motivo" ? det.value.trim() : elegido.value, detalle: elegido.value === "Otro motivo" ? "" : det.value.trim(), hora: ahora().toISOString() });
+    mostrar(); const t = document.getElementById("titulo-reagendar"); if (t) t.focus();
+    decir("Cerrado: " + id + ", la intervención no se realizará.");
+    return;
   }
   if (e.target.classList && e.target.classList.contains("form-nopres")) {
     const id = e.target.getAttribute("data-nopres");
@@ -2166,11 +2688,14 @@ main.addEventListener("submit", function (e) {
     det.removeAttribute("aria-invalid");
     if (!elegido) { estado.textContent = "Marque el motivo."; e.target.querySelector('input[type="radio"]').focus(); return; }
     if (elegido.value === "Otro motivo" && !det.value.trim()) { estado.textContent = "Escriba cuál es el otro motivo."; det.setAttribute("aria-invalid", "true"); det.focus(); return; }
+    const estNo = estadoPaciente(pacientePorId(id)); const antes = antesDelDia(estNo, ahora());
     guardar("ingreso-" + id, { estado: "no", motivo: elegido.value === "Otro motivo" ? det.value.trim() : elegido.value,
-      detalle: elegido.value === "Otro motivo" ? "" : det.value.trim(), hora: ahora().toISOString() });
+      detalle: elegido.value === "Otro motivo" ? "" : det.value.trim(), hora: ahora().toISOString(), antes: antes });
+    if (elegido.value === "No quiere operarse") guardar("no-se-realiza-" + id, { motivo: "No quiere el procedimiento", detalle: det.value.trim(), hora: ahora().toISOString() });
     mostrar();
-    const t = document.getElementById("titulo-hoy"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); }
-    decir("Registrado: " + id + " no se presentó.");
+    const t = document.getElementById("fila-hoy-" + id) || document.querySelector('[role="tab"][aria-selected="true"]'); if (t) t.focus();
+    decir("Registrado: la intervención de " + id + (antes ? " no se realizará en esa fecha" : " no se realizó") + ". " +
+      (elegido.value === "No quiere operarse" ? "Quedó en Por reagendar, en No se realizará." : "Quedó en la pestaña Por reagendar."));
     return;
   }
   if (e.target.classList && e.target.classList.contains("form-ac-enf")) {
@@ -2243,19 +2768,29 @@ main.addEventListener("change", function (e) {
   if (e.target.getAttribute && e.target.getAttribute("data-med-flujo")) { actualizarMed(e.target.getAttribute("data-med-flujo")); return; }
   const idPaso = e.target.getAttribute("data-paso");
   if (!idPaso) return;
-  marcarPaso(recuperar("paciente"), idPaso, e.target.checked);
+  const codigoPac = recuperar("paciente");
+  const pasoAntes = estadoPaciente(pacientePorId(codigoPac)).plan.find(function (x) { return x.id === idPaso; });
+  marcarPaso(codigoPac, idPaso, e.target.checked);
   const marcado = e.target.checked;
+  const tarde = marcado && marcaTardia(pasoAntes, ahora());   // decisión 220
+  if (tarde) ponerTarde(codigoPac, idPaso, "pregunta");
   mostrar();
   const casilla = main.querySelector('[data-paso="' + idPaso + '"]');
   if (casilla) casilla.focus();         // el foco queda donde estaba (CA5)
-  if (marcado) mostrarAplauso(); else decir("Paso desmarcado.");
+  if (tarde) decir("Marcó " + pasoAntes.titulo + ". ¿Desde cuándo lo hizo? Las respuestas están justo debajo.");
+  else if (marcado) mostrarAplauso(); else decir("Paso desmarcado.");
 });
 
 main.addEventListener("click", function (e) {
   const ir = e.target.closest("a[data-ir]");
-  if (ir) { e.preventDefault(); guardar("pestana-enf", "verif"); mostrar(); enfocarPaciente(ir.dataset.ir); return; }   // salta a la tarjeta sin cambiar de pantalla
+  if (ir) { e.preventDefault(); guardar("pestana-enf", "verif"); { const pi = pacientePorId(ir.dataset.ir); if (pi) semanaEnf = Math.round((lunesDe(estadoPaciente(pi).fechaCirugia) - lunesDe(ahora())) / (7 * 86400000)); } mostrar(); enfocarPaciente(ir.dataset.ir); return; }   // salta a la tarjeta sin cambiar de pantalla
   const b = e.target.closest("button");
   if (!b) return;
+  const filaHoy = b.closest(".tabla-hoy tr") ? b.closest(".tabla-hoy tr").id : "";   // decisión 211: el foco vuelve a la fila
+  // Decisión 223: foco en la fila del paciente en "Hoy"; si no está, en el título visible de la tabla (el de la agenda va plegado)
+  const focoHoy = function (id) { const t = document.getElementById("fila-hoy-" + id) || document.getElementById("t-hoy-1") || document.getElementById("titulo-hoy");
+    if (t) { if (!t.hasAttribute("tabindex")) t.setAttribute("tabindex", "-1"); t.focus(); } };
+  const volverFila = function () { const f = filaHoy && document.getElementById(filaHoy); if (f) { f.focus(); return true; } return false; };
   const codigo = recuperar("paciente", null);   // id del paciente que está usando la guía
 
   if (b.dataset.verificado) {
@@ -2266,19 +2801,36 @@ main.addEventListener("click", function (e) {
     const t = document.getElementById("titulo-llamar"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); }
     decir(b.dataset.deshacer ? "Registro deshecho." : "Llamada del día antes registrada.");
   }
+  // Decisión 210: "No se presentó" desde la tabla de hoy abre el registro del motivo de ese paciente
+  if (b.dataset.abrirNopres) {
+    const det = document.querySelector(".hoy-detalle"); if (det) det.open = true;
+    const f = document.querySelector('form[data-nopres="' + b.dataset.abrirNopres + '"]');
+    if (f) { const d = f.closest("details"); if (d) d.open = true; f.scrollIntoView({ block: "center" }); f.querySelector('input[type="radio"]').focus(); }
+    return;
+  }
+  if (b.dataset.irA && !b.dataset.pestana) {   // decisión 221
+    const t = document.getElementById(b.dataset.irA); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); t.scrollIntoView({ block: "start" }); }
+    return;
+  }
   if (b.dataset.pestana) {
     guardar("pestana-enf", b.dataset.pestana);
     mostrar();
+    // Decisión 210: desde un aviso de llegadas se abre el detalle de llegadas de hoy, con teléfonos y botones
+    const det = b.dataset.abrir === "detalle" ? document.querySelector(".hoy-detalle") : null;
+    if (det) { det.open = true; det.querySelector("summary").focus(); det.scrollIntoView({ block: "start" }); return; }
+    if (b.closest(".avisos-linea")) { const t = document.getElementById("t-hoy-2"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); return; } }
+    const irA = b.dataset.irA && document.getElementById(b.dataset.irA);   // decisión 221
+    if (irA) { irA.setAttribute("tabindex", "-1"); irA.focus(); irA.scrollIntoView({ block: "start" }); return; }
     document.getElementById("tab-" + b.dataset.pestana).focus();
     return;
   }
   if (b.dataset.ingreso) {
     const id = b.dataset.id;
-    if (b.dataset.ingreso === "deshacer") almacen.removeItem("ingreso-" + id);
+    if (b.dataset.ingreso === "deshacer") { archivarAcciones(id, "Deshizo el registro de ingreso o de \"No se realizó\"."); almacen.removeItem("ingreso-" + id); }
     else guardar("ingreso-" + id, { estado: b.dataset.ingreso, hora: ahora().toISOString() });
     if (b.dataset.desde === "alerta") guardar("pestana-enf", "hoy");
     mostrar();
-    const t = document.getElementById("titulo-hoy"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); }
+    if (!volverFila()) focoHoy(id);   // decisión 223: el foco iba al título de la agenda plegada y se perdía
     decir(b.dataset.ingreso === "deshacer" ? "Registro deshecho." : "Ingreso registrado.");
   }
 
@@ -2297,7 +2849,7 @@ main.addEventListener("click", function (e) {
     guardar("llegada-por-" + id, "enfermeria");
     guardar("contacto-llegada-" + id, { estado: "si", hora: ahora().toISOString() });
     mostrar();
-    const t = document.getElementById("titulo-hoy"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); }
+    if (!volverFila()) focoHoy(id);
     decir("Registrado: el paciente ya llegó. Falta confirmar su ingreso.");
   }
   if (b.dataset.confReprog) {
@@ -2316,10 +2868,50 @@ main.addEventListener("click", function (e) {
     decir(b.dataset.estado === "confirmo" ? "Registrado: el paciente confirmó la nueva fecha." : b.dataset.estado === "no-acepta" ? "Registrado: el paciente no acepta la nueva fecha." : "Confirmación deshecha.");
     return;
   }
+  // Decisión 212: reagendar a quien no se presentó (cupo simulado). El "No se presentó" queda guardado en el cambio, y "Deshacer" lo devuelve.
+  if (b.dataset.reagendar) {
+    const id = b.dataset.reagendar; const ing = recuperar("ingreso-" + id, null);
+    const cambioAnterior = recuperar("cambio-" + id, null);
+    const antes = reiniciarPasosPorCambio(id);
+    guardar("cambio-" + id, { paciente_id: id, nuevo_inicio: b.dataset.cupo, motivo: textoNoRealizo(ing) + (ing && ing.motivo ? ": " + ing.motivo : ""),
+      por: "enfermeria", confirmacion: "pendiente", hora: ahora().toISOString(), marcadosAntes: antes, pasosDesmarcados: antes.length,
+      cambioAnterior: cambioAnterior, noSePresento: ing });
+    almacen.removeItem("ingreso-" + id);
+    guardar("pestana-enf", "reagendar"); mostrar();
+    const t = document.getElementById("rep-" + id) || document.getElementById("titulo-reprog"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); }
+    decir("Reagendado. Falta que el paciente confirme la nueva fecha.");
+    return;
+  }
+  if (b.dataset.autorizo) {   // decisión 217: el médico autorizó darle otra fecha
+    const id = b.dataset.autorizo; const ing = recuperar("ingreso-" + id, null);
+    if (ing) { ing.autorizado = ahora().toISOString(); guardar("ingreso-" + id, ing); archivarAcciones(id, "Registró que el médico tratante autorizó darle otra fecha."); }
+    mostrar(); const t = document.getElementById("reag-" + id); if (t) t.focus();
+    decir("Autorización registrada. Ya puede darle otra fecha."); return;
+  }
+  if (b.dataset.otroCupo) {   // decisión 214
+    const id = b.dataset.otroCupo; const c = recuperar("cambio-" + id, null);
+    archivarAcciones(id);   // guarda la reprogramación anterior en el registro
+    reiniciarPasosPorCambio(id);   // decisión 204: con la nueva fecha se desmarcan los pasos
+    if (c) { c.historial = (c.historial || []).concat([{ nuevo_inicio: c.nuevo_inicio, confirmacion: c.confirmacion, hora: c.confirmacionHora || c.hora }]);
+      c.nuevo_inicio = b.dataset.cupo; c.confirmacion = "pendiente"; c.confirmadoPor = ""; c.hora = ahora().toISOString(); guardar("cambio-" + id, c); }
+    mostrar(); const t = document.getElementById("rep-" + id); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); }
+    decir("Nueva fecha propuesta. Falta que el paciente la confirme."); return;
+  }
+  if (b.dataset.deshacerNsr) {
+    archivarAcciones(b.dataset.deshacerNsr, "Deshizo el cierre \"No se realizará\"; el caso vuelve a Por reagendar.");
+    almacen.removeItem("no-se-realiza-" + b.dataset.deshacerNsr); mostrar();
+    const t = document.getElementById("reag-" + b.dataset.deshacerNsr) || document.getElementById("titulo-reagendar"); if (t) t.focus();
+    decir("Cierre deshecho: vuelve a Por reagendar."); return;
+  }
   if (b.dataset.deshacerReprog) {
-    almacen.removeItem("cambio-" + b.dataset.deshacerReprog);
+    archivarAcciones(b.dataset.deshacerReprog, "Deshizo la reprogramación.");
+    const cAnt = recuperar("cambio-" + b.dataset.deshacerReprog, null);
+    if (cAnt && cAnt.noSePresento) guardar("ingreso-" + b.dataset.deshacerReprog, cAnt.noSePresento);   // decisión 212
+    restaurarMarcasDelCambio(b.dataset.deshacerReprog);
+    if (cAnt && cAnt.cambioAnterior) guardar("cambio-" + b.dataset.deshacerReprog, cAnt.cambioAnterior);
+    else almacen.removeItem("cambio-" + b.dataset.deshacerReprog);
     mostrar();
-    if (recuperar("pestana-enf", "") === "reprog") { const t = document.getElementById("titulo-reprog"); t.setAttribute("tabindex", "-1"); t.focus(); }
+    if (recuperar("pestana-enf", "") === "reagendar") { const t = document.getElementById("titulo-reprog"); t.setAttribute("tabindex", "-1"); t.focus(); }
     else enfocarPaciente(b.dataset.deshacerReprog);
     decir("Reprogramación deshecha.");
   }
@@ -2332,7 +2924,7 @@ main.addEventListener("click", function (e) {
       registrarPorEnfermeria(id, paso.id, "Enfermería confirmó por teléfono que tomó la preparación de limpieza");
       almacen.removeItem("limpieza-" + id);
       mostrar();
-      const t = document.getElementById("titulo-limpieza") || main.querySelector("h1"); if (t) t.focus();
+      const t = document.getElementById("titulo-prioridad") || main.querySelector("h1"); if (t) t.focus();
       decir("Registrado: " + id + " tomó la preparación de limpieza.");
     } else if (b.dataset.limpieza === "no" && paso) {
       guardar("limpieza-" + id, { estado: "no", hora: ahora().toISOString() });
@@ -2342,8 +2934,9 @@ main.addEventListener("click", function (e) {
       decir("Registrado: no tomó la preparación de limpieza. Quedó la consulta al médico.");
     } else if (b.dataset.limpieza === "deshacer") {
       almacen.removeItem("limpieza-" + id);
+      quitarConsultaCreada(id, "no tomó la preparación de limpieza");   // decisión 221
       mostrar();
-      const t = document.getElementById("titulo-limpieza"); if (t) t.focus();
+      const t = document.getElementById("titulo-prioridad"); if (t) t.focus();
       decir("Registro deshecho.");
     }
     return;
@@ -2357,7 +2950,7 @@ main.addEventListener("click", function (e) {
       registrarPorEnfermeria(id, paso.id, "Enfermería confirmó por teléfono que está en ayuno");
       almacen.removeItem("ayuno-" + id);
       mostrar();
-      const t = document.getElementById("titulo-ayuno") || main.querySelector("h1"); if (t) t.focus();
+      const t = document.getElementById("titulo-prioridad") || main.querySelector("h1"); if (t) t.focus();
       decir("Registrado: " + id + " está en ayuno.");
     } else if (b.dataset.ayuno === "no" && paso) {
       guardar("ayuno-" + id, { estado: "no", hora: ahora().toISOString() });
@@ -2367,21 +2960,22 @@ main.addEventListener("click", function (e) {
       decir("Registrado: no cumple el ayuno. Quedó la consulta al médico.");
     } else if (b.dataset.ayuno === "deshacer") {
       almacen.removeItem("ayuno-" + id);
+      quitarConsultaCreada(id, "no cumple el ayuno");   // decisión 221
       almacen.removeItem("conf-ayuno-" + id);
       mostrar();
-      const t = document.getElementById("titulo-ayuno"); if (t) t.focus();
+      const t = document.getElementById("titulo-prioridad"); if (t) t.focus();
       decir("Registro deshecho.");
     }
     return;
   }
   if (b.dataset.contacto) {
     const clave = "contacto-" + b.dataset.contacto + "-" + b.dataset.id;
-    if (b.dataset.estado === "deshacer") almacen.removeItem(clave);
-    else guardar(clave, { estado: b.dataset.estado, hora: ahora().toISOString() });
+    if (b.dataset.estado === "deshacer") { archivarAcciones(b.dataset.id, "Deshizo el registro: " + (NOMBRE_CONTACTO[b.dataset.contacto] || "llamada") + "."); almacen.removeItem(clave); }
+    else { archivarAcciones(b.dataset.id); guardar(clave, { estado: b.dataset.estado, hora: ahora().toISOString() }); }
     mostrar();
     const t = document.getElementById(clave) || (b.dataset.contacto === "general" ? document.getElementById("pac-" + b.dataset.id) : null) ||
       (b.dataset.contacto === "diaantes" ? document.getElementById("ver-" + b.dataset.id) : null) || main.querySelector("h1");
-    if (t) t.focus();
+    if (!volverFila() && t) t.focus();
     decir(b.dataset.estado === "no" ? "Registrado: no se pudo contactar. Vuelva a intentar." : b.dataset.estado === "si" ? "Llamada registrada." : "Registro deshecho.");
   }
 
@@ -2409,8 +3003,22 @@ main.addEventListener("click", function (e) {
     enfocarPaciente(b.dataset.llamado);
     decir(b.dataset.deshacer ? "Registro deshecho." : "Llamada registrada.");
   }
+  if (b.dataset.tarde) {   // decisión 220: respuesta a "¿Desde cuándo lo hizo?"
+    const pasoT = b.dataset.tardePaso;
+    if (b.dataset.tarde === "a-tiempo") { quitarTarde(codigo, pasoT); mostrar(); const h = main.querySelector("h1"); h.focus(); mostrarAplauso(); }
+    else { ponerTarde(codigo, pasoT, "tarde"); mostrar(); const nota = document.getElementById("tarde-nota-" + pasoT); if (nota) nota.focus();
+      decir("Gracias por avisar. Enfermería le llamará para confirmar."); }
+    return;
+  }
   if (b.dataset.hecho) {
+    const pasoH = estadoPaciente(pacientePorId(codigo)).plan.find(function (x) { return x.id === b.dataset.hecho; });
     marcarPaso(codigo, b.dataset.hecho, true);
+    if (marcaTardia(pasoH, ahora())) {   // decisión 220: no felicita; pregunta desde cuándo
+      ponerTarde(codigo, pasoH.id, "pregunta"); mostrar();
+      const q = document.getElementById("pregunta-tarde-" + pasoH.id); if (q) q.focus();
+      decir("Marcó " + pasoH.titulo + ". ¿Desde cuándo lo hizo?");
+      return;
+    }
     mostrar();
     const siguiente = main.querySelector("#titulo-sig") || main.querySelector("h1");
     siguiente.setAttribute("tabindex", "-1");
@@ -2418,16 +3026,21 @@ main.addEventListener("click", function (e) {
     mostrarAplauso();
   }
   if (b.id === "simular-cambio") {
-    const cambio = datos.cambios.find(function (c) { return c.paciente_id === codigo; });
+    const cambio = Object.assign({}, datos.cambios.find(function (c) { return c.paciente_id === codigo; }));
+    const antesCambio = reiniciarPasosPorCambio(codigo);   // decisión 204
+    cambio.marcadosAntes = antesCambio; cambio.pasosDesmarcados = antesCambio.length;
     guardar("cambio-" + codigo, cambio);
     mostrarYEnfocar();
     decir("La fecha de la intervención cambió. Revise las instrucciones que cambiaron.");
   }
-  if (b.id === "deshacer-cambio") { almacen.removeItem("cambio-" + codigo); mostrarYEnfocar(); }
+  if (b.id === "deshacer-cambio") { restaurarMarcasDelCambio(codigo); almacen.removeItem("cambio-" + codigo); mostrarYEnfocar(); }
   if (b.id === "salir" || b.id === "cerrar-sesion-pac") { almacen.removeItem("paciente"); pacienteEnClave = null; location.hash = "#inicio"; mostrarYEnfocar(); decir("Sesión cerrada."); }
   if (b.id === "clave-volver") { pacienteEnClave = null; mostrarYEnfocar(); }
   if (b.dataset.borrarClave) { almacen.removeItem("pin-" + b.dataset.borrarClave); almacen.removeItem("intentos-" + b.dataset.borrarClave); mostrarYEnfocar(); decir("Clave borrada. Cree una nueva."); }
-  if (b.id === "mas-dias") { diasProximas += 7; mostrar(); const t = document.getElementById("mas-dias") || main.querySelector("#panel-verif h2"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } return; }
+  if (b.id === "semana-ant" || b.id === "semana-sig" || b.id === "semana-hoy") {   // decisión 213
+    semanaEnf = b.id === "semana-hoy" ? 0 : semanaEnf + (b.id === "semana-sig" ? 1 : -1); mostrar();
+    const t = document.getElementById(b.id) || document.getElementById("titulo-semana"); if (t) t.focus(); return;
+  }
   if (b.id === "borrar-datos-danados") { try { localStorage.clear(); } catch (err) {} try { sessionStorage.clear(); } catch (err) {} location.hash = "#inicio"; location.reload(); return; }
   if (b.id === "cerrar-sesion-enf") { sesionDel("sesion-enfermeria"); mostrarYEnfocar(); decir("Sesión de enfermería finalizada."); }
   if (b.id === "hora-real") { almacen.removeItem("ahora-demo"); mostrar(); decir("Usando la hora real."); }
@@ -2478,14 +3091,21 @@ window.addEventListener("hashchange", mostrarYEnfocar);
 // (no salta al final), para invitar a seguir deslizando. Se va cuando se llega al final. No sale en enfermería (computador).
 const masAbajo = document.createElement("button");
 masAbajo.type = "button"; masAbajo.id = "mas-abajo"; masAbajo.className = "mas-abajo"; masAbajo.hidden = true;
-masAbajo.innerHTML = 'Hay más abajo <span class="flecha" aria-hidden="true">↓</span>';
+// Decisión 201 (Kathy): más chico, como una flecha redonda abajo a la derecha (el nombre "Hay más abajo" sigue para lectores de pantalla)
+masAbajo.setAttribute("aria-label", "Hay más abajo"); masAbajo.title = "Hay más abajo";
+masAbajo.innerHTML = '<span class="flecha" aria-hidden="true">↓</span><span class="mas-texto" aria-hidden="true">Más</span>';
 document.body.appendChild(masAbajo);
 function revisarMasAbajo() {
   const enEnfermeria = document.body.classList.contains("vista-enfermera");
   // Decisión 161 (revisión como adulto mayor): tapaba texto. Ahora solo sale arriba de la pantalla (se esconde apenas
   // la persona baja un poco) y solo si falta contenido de la guía, no solo el pie de página.
   const falta = main.getBoundingClientRect().bottom - window.innerHeight;
-  const ver = !enEnfermeria && window.scrollY < 80 && falta > 48;
+  // Decisión 220 (revisión del paciente, falla 5): el botón va sobre una franja de lado a lado (estilos.css). Si el título de
+  // la pantalla todavía no se ve entero (letra al doble: el menú ocupa casi toda la pantalla), no sale, para no taparlo.
+  const h1 = main.querySelector("h1");
+  const altoFranja = Math.min(3 * parseFloat(getComputedStyle(document.documentElement).fontSize), 72) + 8;
+  const tituloVisible = !h1 || h1.getBoundingClientRect().bottom <= window.innerHeight - altoFranja;
+  const ver = !enEnfermeria && window.scrollY < 80 && falta > 48 && tituloVisible;
   if (masAbajo.hidden === ver) masAbajo.hidden = !ver;
   document.body.classList.toggle("con-mas-abajo", ver);
 }
@@ -2539,6 +3159,32 @@ main.addEventListener("keydown", function (e) {
   document.getElementById("tab-" + ids[i]).focus();
 });
 
+// Decisión 208: un formulario con algo marcado o escrito, y sin guardar, no se borra al actualizar la pantalla
+function guardarBorradores() {
+  const r = [];
+  document.querySelectorAll("main form[data-sin-guardar]").forEach(function (f) {
+    if (!f.id && !f.className) return;
+    f.querySelectorAll("input, textarea, select").forEach(function (el) {
+      const sel = el.id ? "#" + CSS.escape(el.id) : (el.name ? '[name="' + CSS.escape(el.name) + '"][value="' + CSS.escape(el.value) + '"]' : "");
+      if (sel) r.push({ sel: sel, value: el.value, checked: el.checked, tipo: el.type });
+    });
+  });
+  return r;
+}
+function restaurarBorradores(r) {
+  r.forEach(function (x) { const el = document.querySelector("main " + x.sel); if (!el) return;
+    if (x.tipo === "radio" || x.tipo === "checkbox") { el.checked = x.checked; if (x.checked) el.dispatchEvent(new Event("change", { bubbles: true })); }
+    else { el.value = x.value; el.dispatchEvent(new Event("change", { bubbles: true })); }
+    const f = el.closest("form"); if (f) f.dataset.sinGuardar = "1";
+    let d = el.closest("details"); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest("details"); } });
+}
+document.addEventListener("input", function (e) { const f = e.target.closest && e.target.closest("form"); if (f) f.dataset.sinGuardar = "1"; });
+document.addEventListener("change", function (e) { const f = e.target.closest && e.target.closest("form"); if (f && e.target.id !== "buscar-codigo") f.dataset.sinGuardar = "1"; });
+function hayFormularioSinGuardar() {
+  return !!(document.querySelector("form[data-sin-guardar]") || document.getElementById("dialogo-tel"));
+}
+window.hayFormularioSinGuardar = hayFormularioSinGuardar;
+
 // Decisión 122 (revisión B2): cada minuto se recalculan los avisos que dependen de la hora (atraso, "No ha llegado",
 // menos de 24 horas, "Atrasado"). Solo con la hora real (en la demostración la hora está fija) y sin interrumpir:
 // no se redibuja si la persona está escribiendo, tiene algo abierto o está recorriendo la pantalla con el teclado.
@@ -2547,7 +3193,8 @@ setInterval(function () {
   const a = document.activeElement;
   const enTitulo = a && a.tagName === "H1" && main.contains(a);
   if (a && a !== document.body && a !== main && !enTitulo && main.contains(a)) return;
-  if (main.querySelector("details[open]")) return;
+  if (hayFormularioSinGuardar()) return;   // decisión 208 (antes: cualquier details abierto, y los registros vienen abiertos)
+  if (main.querySelector("details[open]:not(.med-flujo):not(.hoy-detalle):not(.detalle-semana)")) return;
   soloSiCambia = true;
   try { mostrar(); } finally { soloSiCambia = false; }
   if (enTitulo && !main.contains(a)) { const h1 = main.querySelector("h1"); if (h1) h1.focus(); }
@@ -2660,10 +3307,15 @@ main.addEventListener("click", function (e) {
   const cabecera = document.querySelector(".cabecera");
   // Decisión 155: con el enlace de pacientes no aparece (la portada sí comparte datos con Supabase)
   if (!desdePortada || !cabecera || soloPaciente()) return;
-  const p = document.createElement("p");
-  p.className = "volver-demo";
-  p.innerHTML = '<a class="boton secundario" href="demo.html"><span aria-hidden="true">←</span> Volver al inicio de la demostración</a>';
-  cabecera.insertBefore(p, cabecera.firstChild);
+  // Decisión 222 (revisión v55, R2 desde demo.html): el enlace va en la misma línea de "Prototipo con datos ficticios".
+  // Antes era un botón de dos líneas arriba de todo (74 px) y la fecha del siguiente paso quedaba bajo la franja de "Más".
+  // Dice "Demostración", no "Inicio", para no confundirlo con "🏠 Inicio" (decisión 124).
+  const logo = cabecera.querySelector(".logo");
+  const a = document.createElement("a");
+  a.className = "volver-demo"; a.href = "demo.html";
+  a.innerHTML = '<span aria-hidden="true">← </span>Demostración'; a.title = "Volver al inicio de la demostración";
+  if (logo) logo.appendChild(a);
+  else { const p = document.createElement("p"); p.appendChild(a); cabecera.insertBefore(p, cabecera.firstChild); }
 })();
 
 

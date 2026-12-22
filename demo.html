@@ -37,7 +37,7 @@
     <!-- Decisión 127 (Kathy: "la idea es que vea las cosas que hice" y "debe cumplir con las reglas de negocio"):
          casos listos para ver. Usan solo datos del desafío y una hora simulada; no tocan a PAC-061 ni a la hora de CA7. -->
     <h2>Casos para ver lo que agregué</h2>
-    <p>Cada caso abre la app en un momento simulado, con datos ficticios del desafío. Las horas de cada paso se calculan desde la hora de la intervención (R1) y, si esa hora cambia, se recalculan mostrando la hora anterior y la nueva (R2).</p>
+    <p>Cada caso abre la app en un momento simulado, con datos ficticios del desafío. Las horas de cada paso se calculan desde la hora de la intervención (R1) y, si esa hora cambia, se recalculan mostrando la hora anterior y la nueva (R3).</p>
     <ul class="casos">
       <li>
         <a class="boton secundario" href="index.html?codigo=PAC-062#inicio" data-caso="cambio">Paciente: le cambiaron la hora de su intervención</a>
@@ -45,15 +45,19 @@
       </li>
       <li>
         <a class="boton secundario" href="index.html?codigo=PAC-062#inicio" data-caso="atrasado">Paciente: va atrasado a su intervención</a>
-        <p>El mismo paciente, el 14 de enero a las 09:05. Ya hizo los pasos anteriores, pero debía llegar al centro a las 08:00. La guía le dice "Atrasado" y le deja avisar a enfermería que llegará más tarde.</p>
+        <p>El mismo paciente, el 14 de enero a las 08:10. Ya hizo los pasos anteriores, pero debía llegar al centro a las 08:00 y lleva 10 minutos de atraso. La guía le dice "Atrasado" y le deja avisar a enfermería cuánto más se va a atrasar (unos 15 minutos, unos 30 minutos o 1 hora o más).</p>
       </li>
       <li>
         <a class="boton secundario" href="index.html?ahora=2027-01-11T13:10#enfermera" data-caso="no-llega">Profesional de la salud: paciente que no ha llegado</a>
-        <p>Enfermería el 11 de enero a las 13:10. PAC-067 debía llegar a las 12:30 y no ha llegado: en "Agenda de hoy" aparece el aviso para llamarlo, con "Viene en camino" y "Ya llegó (lo confirmé por teléfono)". Usuario <strong>enfermera</strong>, clave <strong>demo2027</strong>.</p>
+        <p>Enfermería el 11 de enero a las 13:10. PAC-067 debía llegar a las 12:30 y no ha llegado: en "Hoy" su fila dice que hay que llamarlo, con "Viene en camino" y "Ya llegó (lo confirmé por teléfono)". Usuario <strong>enfermera</strong>, clave <strong>demo2027</strong>.</p>
       </li>
       <li>
         <a class="boton secundario" href="index.html?ahora=2027-01-12T06:00#enfermera" data-caso="ayuno">Profesional de la salud: pacientes sin confirmar el ayuno</a>
         <p>Enfermería el 12 de enero a las 06:00. Ya pasó la hora de la "Última comida" y algunos pacientes no la han marcado. Sin ayuno no hay intervención: en "Alertas" aparecen como prioridad alta, para llamar y registrar si están en ayuno. Usuario <strong>enfermera</strong>, clave <strong>demo2027</strong>.</p>
+      </li>
+      <li>
+        <a class="boton secundario" href="index.html#enfermera" data-caso="completa">Profesional de la salud: todos los avisos en una sola simulación</a>
+        <p>Enfermería el 12 de enero a las 06:50, con todo lo agregado a la vez: medicamento sin suspender, ayuno sin confirmar, un paciente con 50 minutos de atraso, uno con atraso leve, uno que avisó que llegará 30 minutos tarde, uno que ya llegó al centro, pedidos de ayuda, una duda pendiente con el médico, la verificación de mañana y una intervención reprogramada. Datos ficticios. Usuario <strong>enfermera</strong>, clave <strong>demo2027</strong>.</p>
       </li>
     </ul>
     <div id="compartidos" hidden>
@@ -94,9 +98,21 @@
         profesional: { ahora: "2027-01-11T09:00" },
         // "ac-despues": como si el paciente ya hubiera tocado "Lo completo después" en la tarjeta de datos de contacto
         cambio: { ahora: "2027-01-12T09:00", datos: { "cambio-PAC-062": CAMBIO_PAC062, "ac-despues-PAC-062": true } },
-        atrasado: { ahora: "2027-01-14T09:05", datos: { "cambio-PAC-062": CAMBIO_PAC062, "ac-despues-PAC-062": true, "marcados-PAC-062": ["S1", "S2", "S8", "S7", "S4", "S3"] } },
+        // Decisión 192 (Kathy): el caso parte 10 minutos tarde, para que calce con "¿Llegará más tarde de la hora?" (15, 30, 1 hora)
+        atrasado: { ahora: "2027-01-14T08:10", datos: { "cambio-PAC-062": CAMBIO_PAC062, "ac-despues-PAC-062": true, "marcados-PAC-062": ["S1", "S2", "S8", "S7", "S4", "S3"] } },
         "no-llega": { ahora: "2027-01-11T13:10" },
-        ayuno: { ahora: "2027-01-12T06:00", datos: { "pestana-enf": "alertas" } }
+        ayuno: { ahora: "2027-01-12T06:00", datos: { "pestana-enf": "alertas" } },
+        // Decisión 198 (Kathy: "con las cosas extras que yo puse, combínalas todas… déjalo todo en una sola simulación").
+        // Solo agrega avisos del 12 de enero y pedidos de ayuda; no marca pasos, así CA1–CA3 (PAC-061) y CA7 (11-01 09:00) no cambian.
+        completa: { ahora: "2027-01-12T06:50", datos: {
+          "pestana-enf": "hoy",
+          "cambio-PAC-062": CAMBIO_PAC062,
+          "llegada-PAC-065": "2027-01-12T06:25:00",
+          "atraso-PAC-063": { min: 30, hora: "2027-01-12T06:15:00" },
+          "ayuda-PAC-068": { hora: "2027-01-11T18:00:00", quien: "paciente", duda: "No entiendo desde qué día tengo que dejar el medicamento. (ejemplo ficticio)" },
+          "ayuda-PAC-071": { hora: "2027-01-11T20:00:00", quien: "acompanante", duda: "Mi mamá no entiende a qué hora debe dejar de comer. (ejemplo ficticio)" },
+          "obs-PAC-066": [{ hora: "2027-01-11T17:00:00", texto: "Consultar con médico tratante: si toma su pastilla de la presión la mañana de la intervención (ejemplo ficticio)" }]
+        } }
       };
       document.querySelectorAll("[data-caso]").forEach(function (a) {
         a.addEventListener("click", function () {

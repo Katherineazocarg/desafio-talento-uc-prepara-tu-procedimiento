@@ -428,8 +428,9 @@ html.alto-contraste .campana { background: #ffbf47; color: #000; }
 html.alto-contraste .logo img { background: #fff; padding: .25rem .4rem; border-radius: .3rem; }
 #alto-contraste { min-height: 2.75rem; }
 /* Decisión 106: volver a la portada de la demostración */
-.volver-demo { margin: 0 0 .35rem; }
-.volver-demo .boton { min-height: 2.75rem; padding: .35rem .8rem; font-size: .95rem; }
+/* Decisión 222: enlace corto de vuelta a la portada, en la línea de "Prototipo con datos ficticios" */
+.logo .volver-demo { font-size: .75rem; font-weight: 700; color: var(--principal); display: inline-flex; align-items: center; min-height: 24px; }
+html.alto-contraste .logo .volver-demo { color: #fff; }
 
 /* Decisión 107: ingreso simulado (clave del paciente y de enfermería) */
 input.pin { margin-bottom: 1rem; width: 9rem; max-width: 100%; font-size: 1.5rem; letter-spacing: .3em; text-align: center; }
@@ -506,3 +507,159 @@ nav a { font-size: .85rem; padding: .1rem .15rem; hyphens: manual; }
 .como-usar-pasos li { margin: .6rem 0; }
 .como-usar-enlace { margin: -.4rem 0 .4rem; }
 .como-usar-enlace a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+
+/* Decisión 196 (Kathy: "compáctala"): el aviso 🔔 de enfermería ocupa menos alto. Cada línea con su botón cabe en una fila;
+   el botón queda de 32 px de alto (WCAG 2.2, 2.5.8 pide 24 px como mínimo) y con menos espacio entre líneas. */
+.aviso-unico { padding-top: .5rem; padding-bottom: .5rem; }
+.aviso-unico > p { margin: 0 0 .2rem; }
+.aviso-unico ul { margin: 0; }
+.aviso-unico li { margin: .1rem 0; line-height: 1.35; }
+.aviso-unico button.chico { min-height: 32px; padding: .05rem .55rem; font-size: .9rem; margin-left: .3rem; }
+.aviso-unico .etiqueta { padding-top: 0; padding-bottom: 0; }
+
+/* Decisión 197 (Kathy: "que la información no se vea tan amontonada… ocupa bien el espacio… hay enfermeras que son medias cortas de vista"):
+   cada paciente de Alertas y de Ayuda va en su propia tarjeta, con letra más grande; en computador la tarjeta usa todo el ancho,
+   con los datos y los teléfonos a la izquierda y el registro de la llamada a la derecha. */
+body.vista-enfermera main, body.vista-enfermera .cabecera, body.vista-enfermera .pie { max-width: 120rem; }
+.vista-enfermera .resumen-ayuda { list-style: none; padding: 0; }
+.vista-enfermera .resumen-ayuda > li { background: #fff; border: 2px solid #c9d2dc; border-radius: .7rem; padding: .8rem 1rem; margin: 0 0 1rem; }
+.vista-enfermera .resumen-ayuda.prioridad > li { border-left: 10px solid #a51d1d; padding-left: 1rem; }
+.vista-enfermera .med-titulo { font-size: 1.25rem; margin: 0 0 .4rem; }
+.vista-enfermera .med-titulo strong { color: var(--principal); font-size: 1.15em; }
+.vista-enfermera .med-datos { font-size: 1.05rem; }
+.vista-enfermera .med-datos li { margin: .3rem 0; }
+.vista-enfermera .med-datos .contacto, .vista-enfermera .med-datos .contacto-linea { display: block; }
+.vista-enfermera .med-datos .contacto { margin: .2rem 0 0 .2rem; }
+.vista-enfermera .med-datos .contacto-linea + .contacto-linea::before { content: none; }
+.vista-enfermera .med-datos .contacto-linea { padding: .15rem 0; }
+.vista-enfermera .med-datos .contacto a { font-size: 1.1em; }
+.vista-enfermera .med-flujo > summary { font-size: 1.05rem; }
+@media (min-width: 64em) {
+  html.vista-enfermera { font-size: 100%; }
+  .vista-enfermera .resumen-ayuda.prioridad > li { display: grid; grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.7fr); column-gap: 2rem; align-items: start; }
+  .vista-enfermera .resumen-ayuda.prioridad > li > * { grid-column: 1; }
+  .vista-enfermera .resumen-ayuda.prioridad > li > :is(details, .botones, form, p:has(> button)) { grid-column: 2; grid-row: 1 / span 7; margin-top: 0; }
+  .vista-enfermera .resumen-ayuda.prioridad > li > details { border-left: 2px solid #e2e7ed; padding-left: 1.5rem; }
+  .vista-enfermera .resumen-ayuda.prioridad > li > :is(.botones, p:has(> button)):not(details + *) { border-left: 2px solid #e2e7ed; padding-left: 1.5rem; }
+}
+@media (min-width: 64em) { .vista-enfermera .resumen-ayuda.prioridad > li > .etiqueta { justify-self: start; } }
+@media (min-width: 64em) {
+  /* lo que va después del registro (por ejemplo "No se pudo contactar") queda debajo, no encima */
+  .vista-enfermera .resumen-ayuda.prioridad > li > :is(details + p:has(> button), details + .botones, details + p) { grid-row: 8; }
+}
+/* Decisión 199: tarjeta de duda. "Pendiente" chico junto al código y registro ordenado a la derecha */
+.vista-enfermera .med-titulo .etiqueta { font-size: .85rem; padding: .05rem .45rem; vertical-align: middle; margin: 0 .2rem; }
+.form-duda .form-titulo { margin-top: 0; }
+.form-duda fieldset { margin-top: .75rem; }
+/* Decisión 200: botón "Editar teléfonos" y su ventana */
+.contacto .editar-tel { min-height: 32px; padding: .05rem .6rem; font-size: .9rem; margin-top: .25rem; }
+dialog#dialogo-tel { width: min(34rem, calc(100% - 2rem)); border: 3px solid var(--principal); border-radius: .8rem; padding: 1rem 1.25rem; }
+dialog#dialogo-tel::backdrop { background: rgba(0, 0, 0, .45); }
+dialog#dialogo-tel h2 { margin-top: 0; font-size: 1.3rem; }
+/* Decisión 201: "Hay más abajo" como flecha redonda y chica, abajo a la derecha */
+.mas-abajo { left: auto; right: .75rem; bottom: .75rem; transform: none; width: 3.4rem; height: 3.4rem; min-height: 0;
+  padding: 0; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.mas-abajo[hidden] { display: none; }
+.mas-abajo .flecha { margin: 0; font-size: 1.5rem; }
+.mas-abajo .mas-texto { font-size: .75rem; margin-top: .1rem; }
+body.con-mas-abajo { padding-bottom: 4.5rem; }
+.aviso-desmarcados { margin: .3rem 0 0; }
+/* Decisión 220 (revisión del paciente, falla 5): el botón "Más" tapaba "Todo mi plan" con letra al doble y parte de la fecha
+   con letra normal. Ahora va sobre una franja del color del fondo, de lado a lado: el texto no queda cortado al lado del
+   botón, sino que pasa por debajo de la franja como por el borde de la pantalla. Con letra grande el botón crece hasta un tope. */
+.mas-abajo { width: min(3rem, 72px); height: min(3rem, 72px); right: .75rem; bottom: 4px; }
+.mas-abajo .flecha { font-size: min(1.35rem, 30px); }
+.mas-abajo .mas-texto { font-size: min(.75rem, 18px); }
+body.con-mas-abajo::after { content: ""; position: fixed; left: 0; right: 0; bottom: 0; z-index: 19;
+  height: calc(min(3rem, 72px) + 8px); background: var(--fondo, #fff); border-top: 1px solid #b9b9c3; }
+html.alto-contraste body.con-mas-abajo::after { background: #000; border-top-color: #fff; }
+@media print { body.con-mas-abajo::after { display: none; } }
+/* Decisión 220 (R2): "Enfermería actualizó su plan" compacto en Inicio */
+.recordatorio.enf-actualizo { padding: .5rem .6rem; margin: .5rem 0 .75rem; }
+.recordatorio.enf-actualizo p { margin: 0; }
+.recordatorio.enf-actualizo button { min-height: 44px; padding: .2rem .9rem; margin: .25rem 0 0 .25rem; }
+.pregunta-tarde .botones { margin-top: .5rem; }
+.tarde-enf { color: var(--alerta); }
+/* CA4 (revisión 22-12): con la letra del navegador al doble (la app parte de 112,5 %, o sea 36 px), los márgenes en rem
+   se comían el ancho a 360 px. Los márgenes laterales ahora tienen un tope según el ancho de la pantalla. */
+main { padding-left: clamp(.5rem, 3vw, .75rem); padding-right: clamp(.5rem, 3vw, .75rem); }
+.tarjeta { padding-left: clamp(.5rem, 3vw, .75rem); padding-right: clamp(.5rem, 3vw, .75rem); }
+fieldset.grupo-datos { padding-left: clamp(.4rem, 3vw, .9rem); padding-right: clamp(.4rem, 3vw, .9rem); }
+
+/* Decisión 209: con la letra al doble (225 %), el texto de una opción baja debajo del círculo en vez de partir
+   las palabras por la mitad ("Celul-ar"). Con letra normal sigue al lado del círculo. */
+.opcion { flex-wrap: wrap; }
+.opcion > span { flex: 1 1 5.5em; }
+/* La casilla del paso: con letra al doble, el título baja debajo de la casilla en vez de partir palabras */
+.paso .marcar { flex-wrap: wrap; }
+.paso .marcar > span { flex: 1 1 6.5em; }
+/* Con la letra al doble, una palabra larga que no cabe se divide en sílabas con guion ("medica-mento")
+   en vez de cortarse en cualquier letra. Solo cuando la tarjeta es angosta para su letra (13 em). */
+main, .tarjeta, .paso, form, details.donde { container-type: inline-size; }
+@container (max-width: 13em) { * { hyphens: auto; } }
+.sin-corte { white-space: nowrap; }   /* "PAC-061" no se parte en el guion */
+
+/* Decisión 210: pestaña "Hoy" de enfermería (pacientes de hoy, alertas, confirmar mañana) */
+.vista-enfermera .hoy-1, .vista-enfermera .hoy-2, .vista-enfermera .hoy-3 { margin: 0 0 1.2rem; }
+.vista-enfermera .hoy-1 h2, .vista-enfermera .hoy-2 h2, .vista-enfermera .hoy-3 h2 { font-size: 1.2rem; margin: .8rem 0 .4rem; color: var(--principal); }
+.tabla-hoy { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.tabla-hoy th, .tabla-hoy td { border-bottom: 1px solid #c9c2cf; padding: .35rem .5rem; text-align: left; vertical-align: top; }
+.tabla-hoy th { background: #f3eef6; }
+.tabla-hoy .chico-texto { font-size: .85rem; }
+.avisos-linea { margin: .4rem 0; padding: .4rem .7rem; background: #fbeaea; border-left: 6px solid #8a1c1c; }
+.hoy-detalle > summary { font-weight: 700; cursor: pointer; min-height: 44px; display: list-item; padding: .5rem .8rem; border: 2px solid var(--principal); border-radius: .5rem; color: var(--principal); background: #fff; }
+.hoy-detalle[open] > summary { margin-bottom: .6rem; }
+.tabla-hoy .botones-fila { display: inline-flex; flex-wrap: wrap; gap: .3rem; }
+@media (max-width: 47.99em) { .tabla-hoy thead { display: none; } .tabla-hoy tr { display: block; border-bottom: 2px solid #c9c2cf; padding: .3rem 0; } .tabla-hoy td { display: block; border: 0; padding: .15rem .3rem; } }
+.vista-enfermera #form-buscar { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; }
+.vista-enfermera #form-buscar .ayuda { margin: 0; }
+.tabla-hoy td p { margin: .15rem 0; }
+.tabla-hoy tr:focus { outline: 4px solid var(--principal); outline-offset: -4px; }
+/* Decisión 213: calendario semanal de Próximas intervenciones */
+.semana-nav { display: flex; flex-wrap: wrap; gap: .4rem; }
+.calendario { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .4rem; margin: .6rem 0 1.2rem; }
+.cal-dia { border: 2px solid #c9c2cf; border-radius: .5rem; padding: .4rem; background: #fff; min-width: 0; }
+.cal-dia.cal-hoy { border-color: var(--principal); border-width: 3px; }
+.cal-dia h3 { font-size: .9rem; margin: 0 0 .3rem; }
+.cal-dia ul { list-style: none; margin: 0; padding: 0; }
+.cal-item { border-left: 5px solid var(--principal); background: #f6f1f8; padding: .25rem .35rem; margin-bottom: .35rem; border-radius: .3rem; font-size: .9rem; overflow-wrap: anywhere; }
+.cal-item.cal-reprog { border-left-color: #8a5a00; background: #fff4dc; }
+.etiqueta.reprogramada { background: #fff4dc; color: #5c3b00; border-color: #8a5a00; }
+@media (max-width: 63.99em) { .calendario { grid-template-columns: 1fr; } }
+/* Decisión 214: registro de acciones de enfermería */
+.registro-enf { margin-top: .5rem; }
+.registro-enf > summary { cursor: pointer; font-weight: 600; color: var(--principal); }
+.registro-lista { margin: .3rem 0; padding-left: 1.4rem; }
+.registro-lista li { margin-bottom: .25rem; }
+.aviso-motivo { background:#fff4dc; border-left:5px solid #8a5a00; padding:.4rem .6rem; }
+.detalle-semana > summary { cursor:pointer; font-weight:600; color:var(--principal); padding:.4rem 0; }
+/* Decisión 217: intervención que no se realizó o no se realizará en esa fecha */
+.cal-item.cal-anulada { border-left-color: #6b6b6b; background: #f2f2f2; }
+.cal-item.cal-anulada strong { text-decoration: line-through; }
+/* Decisión 218: una tarjeta por paciente en Alertas */
+.por-paciente > li > h3.med-titulo { font-size: 1.05rem; margin: 0 0 .3rem; }
+.alerta-parte { border-top: 1px solid #d8d0de; margin-top: .6rem; padding-top: .4rem; }
+.alerta-parte h4 { margin: 0 0 .3rem; font-size: 1rem; }
+.falta-lista .etiqueta { margin: 0 .2rem .2rem 0; display: inline-block; }
+@media (min-width: 64em) {
+  .vista-enfermera .resumen-ayuda.prioridad.por-paciente > li { display: block; }
+  .vista-enfermera .por-paciente .alerta-parte { display: grid; grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.7fr); column-gap: 2rem; align-items: start; }
+  .vista-enfermera .por-paciente .alerta-parte > * { grid-column: 1; }
+  .vista-enfermera .por-paciente .alerta-parte > :is(details, .botones, form, p:has(> button)) { grid-column: 2; grid-row: 1 / span 7; margin-top: 0; border-left: 2px solid #e2e7ed; padding-left: 1.5rem; }
+  .vista-enfermera .por-paciente .alerta-parte > :is(details + p:has(> button), details + .botones, details + p) { grid-row: 8; }
+}
+
+/* Decisión 221: "Necesita ayuda" (CA7) en una línea arriba de Alertas */
+.ca7-corto { margin: .5rem 0 1rem; padding: .5rem .75rem; border-left: 4px solid var(--principal); background: var(--suave); }
+html.alto-contraste .ca7-corto { background: #000; border-left-color: #fff; }
+/* Decisión 223: alto contraste en enfermería. Las tarjetas, la tabla de Hoy, el calendario y los avisos de motivo
+   tenían fondo claro fijo y, con la letra blanca del alto contraste, el texto no se leía (axe: color-contrast) */
+html.alto-contraste :is(.vista-enfermera .resumen-ayuda > li, .cal-dia, .cal-item, .aviso-motivo, .avisos-linea,
+  .tabla-hoy th, .hoy-detalle > summary, .etiqueta.reprogramada) { background: #000; color: #fff; border-color: #fff; }
+html.alto-contraste .vista-enfermera .resumen-ayuda.prioridad > li { border-left-color: var(--alerta); }
+html.alto-contraste :is(.cal-item, .cal-dia.cal-hoy) { border-left-color: var(--principal); }
+html.alto-contraste :is(.cal-item.cal-reprog, .aviso-motivo) { border-left-color: #ffd27a; }
+html.alto-contraste .cal-item.cal-anulada { border-left-color: #fff; }
+html.alto-contraste .hoy-detalle > summary { color: var(--principal); border-color: var(--principal); }
+html.alto-contraste .alerta-parte { border-top-color: #fff; }
+html.alto-contraste .vista-enfermera .por-paciente .alerta-parte > :is(details, .botones, form, p:has(> button)) { border-left-color: #fff; }
