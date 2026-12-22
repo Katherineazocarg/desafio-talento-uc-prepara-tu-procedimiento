@@ -132,11 +132,11 @@ legend { font-weight: 700; padding: 0 .25rem; }
 .titulo-paso { font-size: 1.1rem; }
 .por-que { border-left: 4px solid var(--principal); padding-left: .6rem; }
 .opcion > span { min-width: 0; }
-.cirugia-top { font-size: 1.15rem; margin: -.5rem 0 1rem; }
+.cirugia-top { font-size: 1.15rem; margin: -.5rem 0 .6rem; }
 /* Decisión 184: aviso de cambio corto en Inicio y N.º de Historia Clínica pegado a la intervención */
 .alerta.aviso-corto { padding: .5rem .6rem; margin: .5rem 0 .75rem; }
 .alerta.aviso-corto p { margin: 0; }
-.hc-top { margin: 0 0 .6rem; }
+.hc-top { margin: 0 0 .5rem; }
 /* Decisión 185: "¿Cómo se usa esta guía?" ocupa una sola línea cuando está plegado */
 details.como-usar { margin: -.6rem 0 .25rem; }
 details.como-usar > summary { padding: .35rem 0; }
@@ -279,7 +279,7 @@ ul.clave li { margin-bottom: .3rem; }
 
 /* Decisión 72: el siguiente paso cabe en una pantalla de celular (título, qué hacer y "Ya lo hice") */
 h1 { margin-bottom: .5rem; }
-.fecha-hoy { margin: -.25rem 0 .75rem; font-weight: 600; }
+.fecha-hoy { margin: -.25rem 0 .6rem; font-weight: 600; }
 .tarjeta.principal h2 { margin: 0 0 .15rem; }
 .tarjeta.principal .cuando { font-size: 1.15rem; margin: 0 0 .35rem; }
 .tarjeta.principal .titulo-paso { margin: .5rem 0 .35rem; }
@@ -446,10 +446,6 @@ input.pin { margin-bottom: 1rem; width: 9rem; max-width: 100%; font-size: 1.5rem
 html.alto-contraste .recordatorio-corto.atrasado { background: #000; border-color: var(--alerta); color: var(--alerta); }
 
 /* Decisión 125: respaldo cuando no se abre la app de mensajes (computador o vista de prueba) */
-.sms-respaldo { margin: .75rem 0; padding: .75rem; border: 2px solid var(--principal); border-radius: .5rem; }
-.sms-respaldo .sms-estado { margin-top: 0; }
-.sms-respaldo label { display: block; font-weight: 700; margin: .5rem 0 .25rem; }
-.sms-respaldo textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 1rem; color: var(--texto); background: var(--fondo); border: 1px solid var(--texto); }
 
 /* Decisión 129: consulta al médico resuelta y avisada */
 .obs-resuelta { margin: .25rem 0 .5rem; color: var(--hecho); }
@@ -476,11 +472,6 @@ html.alto-contraste .mas-abajo { background: #000; color: #fff; border-color: #f
 /* Decisión 148: botón "Enviar por WhatsApp", separado del de mensajes */
 a.boton.whatsapp { margin-top: .6rem; }
 
-/* Decisión 153: "Compartir de otra forma" pequeño, de respaldo, debajo del botón de WhatsApp (área táctil de 44 px) */
-button.como-enlace { background: none; border: none; color: var(--principal); text-decoration: underline; font-weight: 600;
-  min-height: 44px; padding: .4rem 0; width: auto; }
-button.como-enlace:hover { background: none; color: var(--principal); }
-html.alto-contraste button.como-enlace { background: none; color: var(--principal); }
 /* Decisión 160: datos de la intervención plegados en la primera vez */
 .datos-primera { margin-top: 1rem; }
 /* Decisión 167: estado de cada paso en la vista del acompañante */
@@ -575,7 +566,7 @@ body.con-mas-abajo::after { content: ""; position: fixed; left: 0; right: 0; bot
 html.alto-contraste body.con-mas-abajo::after { background: #000; border-top-color: #fff; }
 @media print { body.con-mas-abajo::after { display: none; } }
 /* Decisión 220 (R2): "Enfermería actualizó su plan" compacto en Inicio */
-.recordatorio.enf-actualizo { padding: .5rem .6rem; margin: .5rem 0 .75rem; }
+.recordatorio.enf-actualizo { padding: .5rem .6rem; margin: .5rem 0 .5rem; }
 .recordatorio.enf-actualizo p { margin: 0; }
 .recordatorio.enf-actualizo button { min-height: 44px; padding: .2rem .9rem; margin: .25rem 0 0 .25rem; }
 .pregunta-tarde .botones { margin-top: .5rem; }
@@ -663,3 +654,13 @@ html.alto-contraste .cal-item.cal-anulada { border-left-color: #fff; }
 html.alto-contraste .hoy-detalle > summary { color: var(--principal); border-color: var(--principal); }
 html.alto-contraste .alerta-parte { border-top-color: #fff; }
 html.alto-contraste .vista-enfermera .por-paciente .alerta-parte > :is(details, .botones, form, p:has(> button)) { border-left-color: #fff; }
+/* Decisión 229: aviso cuando se escribe algo que no es letra en un nombre o parentesco */
+.aviso-letras { margin: .25rem 0 .75rem; font-weight: 600; }
+.aviso-letras:empty { margin: 0; }
+/* Decisión 235: en un cambio, la hora nueva destacada y la anterior más chica */
+.antes-chico { font-size: .9em; margin-top: .25rem; }
+/* Decisión 234: el momento del día ("5:30 de la mañana") bajo la hora del paso, en Inicio */
+.tarjeta p.cuando + p.momento { margin-top: -.25rem; font-size: .95em; }
+.ahora-grande { font-size: 1.1em; margin-bottom: 0; }
+/* Decisión 238: recuadros de arriba de Inicio con interlineado algo menor, para que el siguiente paso siga a la vista (R2) */
+.cirugia-top, .alerta.aviso-corto p, .recordatorio.enf-actualizo p, .fecha-hoy { line-height: 1.4; }

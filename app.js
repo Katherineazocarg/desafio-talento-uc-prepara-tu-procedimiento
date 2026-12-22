@@ -226,7 +226,7 @@ function preguntaTardeHTML(est, soloPaso) {
     }
     return '<div class="recordatorio pregunta-tarde" id="pregunta-tarde-' + id + '" tabindex="-1" role="group" aria-labelledby="pregunta-tarde-t-' + id + '">' +
       '<p id="pregunta-tarde-t-' + id + '"><strong>Marcó «' + esc(p.titulo) + '». ¿Desde cuándo lo hizo?</strong></p>' +
-      "<p>La hora indicada era: " + esc(p.cuando.charAt(0).toLowerCase() + p.cuando.slice(1)) + ".</p>" +
+      "<p>La hora indicada era: " + esc(horaClara(p.cuando.charAt(0).toLowerCase() + p.cuando.slice(1))) + ".</p>" +
       '<div class="botones"><button type="button" data-tarde="a-tiempo" data-tarde-paso="' + id + '">Desde la hora indicada</button>' +
       '<button type="button" class="secundario" data-tarde="despues" data-tarde-paso="' + id + '">Después, o no recuerdo</button></div></div>';
   }).join("");
@@ -277,11 +277,89 @@ function esc(t) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
   });
 }
+// Decisión 224 (Kathy, después de una prueba con una persona mayor: "procedimiento" o "intervención" no se entienden,
+// "buscar una palabra más amigable o entendible"). La guía del paciente y del acompañante nombra lo que le van a hacer
+// con la palabra de cada caso: "cirugía" o "examen". Enfermería y los nombres oficiales de procedimientos.json no cambian.
+// Para usar otra palabra basta cambiar este lugar (y cuidar si la palabra es femenina o masculina).
+const PROCEDIMIENTOS_EXAMEN = ["PROC-03", "PROC-06"];   // colonoscopía y biopsia con sedación se dicen "examen"
+function palabraPaciente(x) {   // x = el estado del paciente, el paciente o nada (cuando todavía no se sabe quién es)
+  const id = x ? (x.procedimiento ? x.procedimiento.procedimiento_id : x.procedimiento_id) : "";
+  // Decisión 230 (Kathy: "cambia la palabra intervención por dónde me van a operar"): la pregunta del lugar dice
+  // "¿Dónde me van a operar?"; en un examen (colonoscopía) no hay operación y dice "¿Dónde me harán el examen?"
+  if (!id) return { n: "cirugía o examen", Nombre: "Cirugía o examen", su: "su cirugía o examen", la: "la cirugía o el examen", dela: "de la cirugía o del examen", ala: "a la cirugía o al examen", donde: "¿Dónde será mi cirugía o examen?" };
+  return PROCEDIMIENTOS_EXAMEN.indexOf(id) !== -1
+    ? { n: "examen", Nombre: "Examen", su: "su examen", la: "el examen", dela: "del examen", ala: "al examen", donde: "¿Dónde me harán el examen?" }
+    : { n: "cirugía", Nombre: "Cirugía", su: "su cirugía", la: "la cirugía", dela: "de la cirugía", ala: "a la cirugía", donde: "¿Dónde me van a operar?" };
+}
+// Decisión 225: cada palabra de un nombre parte con mayúscula ("maría josé pérez-soto" → "María José Pérez-Soto").
+// Solo cambia la primera letra; el resto queda como se escribió. Lo que va entre paréntesis no se toca
+// (así "Rosa (acompañante ficticia)", de los datos de ejemplo, queda igual)
+function nombreConMayusculas(texto) {
+  return String(texto).split(/(\([^)]*\))/).map(function (parte) {
+    if (parte.charAt(0) === "(") return parte;
+    return parte.replace(/(^|[\s\-'’])(\p{Ll})/gu, function (m, antes, letra) { return antes + letra.toLocaleUpperCase("es"); });
+  }).join("");
+}
+function palabraActual() {   // la del paciente que está usando la guía
+  return palabraPaciente(buscarPaciente(recuperar("paciente", null)));
+}
+// Los textos de datos/detalles_pasos.json sirven para todos los procedimientos: aquí se dicen con la palabra de cada caso
+function conPalabra(texto, est) {
+  const w = palabraPaciente(est);
+  // Decisión 242: "de" y "a" se contraen con "el" ("del examen", "al examen"), nunca "de el examen"
+  return String(texto)
+    .replace(/(^|[^\p{L}])([Dd]e|[Aa]) la intervención/gu, function (t, antes, prep) {
+      const f = prep.toLowerCase() === "de" ? w.dela : w.ala;
+      return antes + (prep.charAt(0) === prep.charAt(0).toUpperCase() ? f.charAt(0).toUpperCase() + f.slice(1) : f);
+    })
+    .replace(/la intervención/g, w.la).replace(/su procedimiento/g, w.su);
+}
 // R4: frase corta que explica por qué un paso es muy importante
-const AVISO_CRITICO = "Este paso es clave para que su intervención se pueda hacer el día indicado. Si tiene dudas, pida ayuda.";
+function avisoCritico(est) {
+  return "Este paso es clave para que " + palabraPaciente(est).su + " se pueda hacer el día indicado. Si tiene dudas, pida ayuda.";
+}
 
 function textoCirugia(fecha) {
-  return "El " + formatoDiaCompleto(fecha) + ", a las " + formatoHora(fecha) + " horas";
+  return "El " + formatoDiaCompleto(fecha) + ", a las " + horaHoras(fecha);
+}
+// Decisión 234 (Kathy, prueba con una persona mayor: "debe decir desde las 19 horas") y decisión 237 (Kathy: "debe decir
+// horas y especificar el horario a. m. o p. m."): en la guía del paciente cada hora dice "horas" y, entre paréntesis,
+// la hora con a. m. o p. m.: "07:00 horas (7:00 a. m.)", "19:00 horas (7:00 p. m.)". Las 12:00 y las 00:00 dicen
+// "mediodía" y "medianoche", sin ambigüedad. La hora no cambia: se sigue calculando desde la cirugía o el examen (R1).
+function momentoDelDia(h, m) {
+  if (m === 0 && h === 12) return "mediodía";
+  if (m === 0 && h === 0) return "medianoche";
+  // Con espacios que no se cortan, para que "a. m." no quede partido en dos líneas
+  return (h % 12 === 0 ? 12 : h % 12) + ":" + String(m).padStart(2, "0") + (h < 12 ? " a.\u00a0m." : " p.\u00a0m.");
+}
+function horaHoras(fecha) {   // "07:00 horas (7:00 a. m.)"
+  return formatoHora(fecha) + " horas (" + momentoDelDia(fecha.getHours(), fecha.getMinutes()) + ")";
+}
+// "Desde las 00:30 del 12 de enero de 2027" → "Desde las 00:30 horas (12:30 a. m.) del 12 de enero de 2027"
+function horaClara(texto) {
+  return String(texto).replace(/(las )(\d{2}):(\d{2})(?! horas)/, function (t, las, h, m) {
+    return las + h + ":" + m + " horas (" + momentoDelDia(Number(h), Number(m)) + ")";
+  });
+}
+// Decisión 235 (misma prueba): si una hora cambió, la nueva va primero y grande; la anterior, abajo y más chica,
+// con "ya no vale" (CA3 y R3 siguen mostrando las dos)
+function antesChicoHTML(texto) {
+  return '<p class="antes-chico"><del>Antes: ' + esc(texto) + "</del>. Esa hora ya no vale.</p>";
+}
+// Decisión 236 (Kathy: "falta una conclusión: como ya terminó sus pasos, espere a que sea atendido"): cuando todos los
+// pasos están marcados, la guía lo dice en Inicio y en Pasos, y el lector de pantalla lo anuncia al marcar el último.
+// No sale si la cirugía o el examen no se realizó o se suspendió.
+function textoTermino(est) {
+  if (!est.plan.length || est.plan.some(function (p) { return !p.hecho; }) || intervencionNoRealizada(est)) return "";
+  const llego = recuperar("llegada-" + est.paciente.id, null) || recuperar("ingreso-" + est.paciente.id, null);
+  if (llego || mismoDia(est.fechaCirugia, ahora())) return "Ya terminó todos sus pasos. Espere en la sala: enfermería le va a llamar.";
+  const llegada = est.plan.find(esLlegada);
+  const f = llegada ? llegada.fecha : est.fechaCirugia;
+  return "Ya terminó su preparación. Le esperamos el " + formatoDiaCompleto(f) + ", a las " + horaHoras(f) + ".";
+}
+function terminoHTML(est) {
+  const t = textoTermino(est);
+  return t ? '<section class="tarjeta principal termino" aria-labelledby="titulo-termino"><h2 id="titulo-termino">¡Listo!</h2><p>' + esc(t) + "</p></section>" : "";
 }
 
 function decir(mensaje) {   // lo lee el lector de pantalla
@@ -298,9 +376,30 @@ function lugarHTML() {
     "<br>Región " + esc(d.region) + "<br>" + esc(e.recepcion) + "</p>";
 }
 
+// Decisión 232 y 239 (Kathy: "en cada pestaña debería aparecer volver a mis pasos"): en Inicio (abajo), Acompañante y
+// Pedir ayuda. Quien abre el enlace del plan como acompañante ve "Ver los pasos"
+function volverPasosHTML() {
+  return '<p><a class="boton ancho secundario volver-pasos" id="volver-pasos" href="#plan">' + (entroComoAcompanante() ? "Ver los pasos" : "Volver a mis pasos") + "</a></p>";
+}
+// Decisión 240: si la guía se abrió con el enlace del plan (el que llega por WhatsApp), quien la ve es el acompañante
+function entroComoAcompanante() {
+  try { return sessionStorage.getItem("entro-como-acompanante") === "1"; } catch (e) { return false; }
+}
+try {
+  if (new URLSearchParams(location.search).get("codigo") && location.hash === "#simple" && !localStorage.getItem("paciente")) sessionStorage.setItem("entro-como-acompanante", "1");
+} catch (e) {}
+function fechaCortaPaciente(fecha) {
+  const d = formatoDiaCompleto(fecha);
+  return d.charAt(0).toUpperCase() + d.slice(1) + ", " + horaHoras(fecha);
+}
+function lugarCorto() {   // "En Centro Médico Aurora Providencia (ficticio), piso 1" (en minúscula si sigue a la fecha)
+  const e = datos.establecimiento;
+  const piso = String(e.recepcion || "").split(",")[0].trim();
+  return "en " + e.nombre + (piso ? ", " + piso.charAt(0).toLowerCase() + piso.slice(1) : "");
+}
 function procedimientoHTML(est) {
   const esp = datos.listas.especialidad[String(est.procedimiento.especialidad_codigo)];
-  return "<p><strong>Procedimiento:</strong> " + esc(est.procedimiento.nombre) + (esp ? " (" + esc(esp) + ")" : "") + "</p>";
+  return "<p><strong>" + palabraPaciente(est).Nombre + ":</strong> " + esc(est.procedimiento.nombre) + (esp ? " (" + esc(esp) + ")" : "") + "</p>";
 }
 
 // Datos del acompañante: los del archivo, más lo que el paciente escriba en "Mi acompañante"
@@ -328,18 +427,18 @@ function textoPlanSMS(est) {
   // Decisión 155: con el enlace de pacientes, el mensaje avisa que es una prueba (para no asustar a un familiar real)
   let t = (soloPaciente() ? "ESTO ES UNA PRUEBA de una app, los datos son inventados.\n" : "") +
     "Hola" + (ac.nombre ? " " + ac.nombre : "") + ". " + (nombre ? "Soy " + nombre + ". " : "") +
-    "Este es mi plan para la intervención: " + est.procedimiento.nombre + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + ".\n" +
+    "Este es mi plan para " + palabraPaciente(est).la + ": " + est.procedimiento.nombre + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + ".\n" +
     "Lugar: " + datos.establecimiento.nombre + ", " + d.calle + ", " + d.comuna + ".\n";
   // Decisión 159: si cambió la fecha u hora, el mensaje lo dice al comienzo, con el antes y el ahora
   if (est.fechaOriginal && est.fechaOriginal.getTime() !== est.fechaCirugia.getTime()) {
     const mismoDiaMsg = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
-    t = t.replace("Hola", "⚠️ CAMBIÓ LA " + (mismoDiaMsg ? "HORA" : "FECHA") + " DE MI INTERVENCIÓN. Ahora es " + textoCirugia(est.fechaCirugia).toLowerCase() +
+    t = t.replace("Hola", "⚠️ CAMBIÓ LA " + (mismoDiaMsg ? "HORA" : "FECHA") + " DE MI " + palabraPaciente(est).n.toUpperCase() + ". Ahora es " + textoCirugia(est.fechaCirugia).toLowerCase() +
       ". Antes era " + textoCirugia(est.fechaOriginal).toLowerCase() + ".\nHola");
   }
   // Decisión 158 (Kathy: "debería mandar la preparación completa y lo que está realizado y lo que no"): el mensaje lleva el plan completo,
   // en orden, marcando qué está realizado y qué está pendiente, para que el acompañante vea toda la preparación.
   t += "Mi preparación completa (" + (est.plan.length - pendientes.length) + " de " + est.plan.length + " pasos realizados):\n" +
-    est.plan.map(function (p) { return (p.hecho ? "✔ Realizado: " : "○ Pendiente: ") + p.cuando + ": " + p.titulo; }).join("\n");
+    est.plan.map(function (p) { return (p.hecho ? "✔ Realizado: " : "○ Pendiente: ") + horaClara(p.cuando) + ": " + p.titulo; }).join("\n");
   if (!pendientes.length) t += "\nYa hice todos los pasos.";
   // El enlace al plan solo sirve si la app está publicada en internet (no al abrirla con doble clic)
   if (/^https?:$/.test(location.protocol)) {
@@ -349,32 +448,35 @@ function textoPlanSMS(est) {
 }
 function enviarPlanHTML(est) {
   const ac = acompanante(est.paciente);
-  // Decisión 153 (Kathy: "dejar compartir solo por WhatsApp porque es lo más fácil... la mayoría lo usa"; hipótesis que
-  // se comprueba con el formulario de prueba): WhatsApp es el botón principal; "Compartir de otra forma" queda pequeño
-  // abajo, de respaldo, para quien no usa WhatsApp. Se quitó el botón de SMS.
-  const otraForma = '<p><button type="button" class="como-enlace" id="compartir" data-texto="' + esc(textoPlanSMS(est)) + '">Compartir de otra forma</button></p>' +
-    '<p id="compartir-estado" role="status"></p>' +
-    '<div id="sms-respaldo" class="sms-respaldo" hidden>' +
-    '<label for="sms-texto">Texto de su plan</label><textarea id="sms-texto" rows="6" readonly></textarea>' +
-    '<p><button type="button" class="secundario" id="copiar-plan">Copiar el texto</button></p><p class="sms-estado" role="status"></p></div>';
-  if (!ac.telefono) {
-    return '<p class="ayuda">Para enviar su plan por WhatsApp, primero registre el teléfono de su acompañante en <a href="#simple">Acompañante</a>.</p>' + otraForma;
+  // Decisión 153 (Kathy: "dejar compartir solo por WhatsApp porque es lo más fácil... la mayoría lo usa"): WhatsApp es el botón principal.
+  // Decisión 231 (Kathy: "elimina compartir de otra forma"): ya no hay otra opción. Si el acompañante no tiene teléfono
+  // o tiene un fijo, el botón abre WhatsApp sin número y la persona elige a quién enviarlo.
+  const texto = esc(encodeURIComponent(textoPlanSMS(est)));
+  const nota = '<span class="solo-lector"> (se abre en otra ventana)</span></a>';
+  const celular = ac.telefono && tipoTelefono(ac.telefono) !== "fijo";
+  if (!celular) {
+    const antes = !ac.telefono
+      ? '<p class="ayuda">Si registra el celular de su acompañante en <a href="#simple">Acompañante</a>, el botón le enviará el plan directamente.</p>'
+      : '<p class="ayuda">El teléfono de su acompañante es fijo, y WhatsApp necesita un celular.</p>';
+    // Enlace oficial "clic para chatear" de WhatsApp sin número: https://wa.me/?text=<texto> (se elige el contacto en WhatsApp)
+    return antes + '<a class="boton ancho whatsapp" id="enviar-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text=' + texto +
+      '"><span aria-hidden="true">💬</span> Enviar mi plan por WhatsApp' + nota +
+      '<p class="ayuda">Se abrirá WhatsApp con su plan ya escrito. Elija a quién enviarlo y toque Enviar.</p>';
   }
   const numero = ac.telefono.replace(/[^\d]/g, "");
   // Enlace oficial "clic para chatear" de WhatsApp (decisión 148): https://wa.me/<número internacional sin +>?text=<texto>
   return '<a class="boton ancho whatsapp" id="enviar-whatsapp" target="_blank" rel="noopener" href="https://wa.me/' + esc(numero) +
-    "?text=" + esc(encodeURIComponent(textoPlanSMS(est))) + '"><span aria-hidden="true">💬</span> Enviar mi plan a ' + esc(ac.nombre || "mi acompañante") +
-    ' por WhatsApp<span class="solo-lector"> (se abre en otra ventana)</span></a>' +
-    '<p class="ayuda">Se abrirá WhatsApp con su plan ya escrito. Solo toque Enviar.</p>' + otraForma;
+    "?text=" + texto + '"><span aria-hidden="true">💬</span> Enviar mi plan a ' + esc(ac.nombre || "mi acompañante") + ' por WhatsApp' + nota +
+    '<p class="ayuda">Se abrirá WhatsApp con su plan ya escrito. Solo toque Enviar.</p>';
 }
 
 // "¿Cómo lo hago?": explicación breve de un paso (datos/detalles_pasos.json)
-function detalleHTML(paso, idPaciente) {
+function detalleHTML(paso, idPaciente, est) {
   const d = datos.detalles[paso.id];
   if (!d || !d.como || !d.como.length) return "";
   let html = '<details class="como"><summary>¿Cómo lo hago?</summary>' +
     (d.lista ? "<p>Lleve:</p>" : "") + "<ul>" +
-    d.como.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>";
+    d.como.map(function (t) { return "<li>" + esc(conPalabra(t, est)) + "</li>"; }).join("") + "</ul>";
   if (d.anotar) {
     const idCampo = "nota-" + paso.id + "-" + Math.random().toString(36).slice(2, 6);
     html += '<form class="form-nota" data-nota="' + esc(paso.id) + '"><label for="' + idCampo + '">' + esc(d.anotar) + "</label>" +
@@ -397,18 +499,6 @@ function porQueHTML(paso) {
 // Decisión 80: teléfono de celular con "+56 9" ya escrito; la persona solo escribe los 8 números que siguen.
 // Decisión 88: también se puede elegir "Teléfono fijo": "+56" ya escrito y 9 números con el código de área
 // (Subtel: desde el 6 de febrero de 2016 siempre se marcan 9 dígitos; ejemplo de Santiago 2 2421 3146).
-function ochoDigitos(tel) {
-  let d = String(tel || "").replace(/\D/g, "");
-  if (d.length === 11 && d.indexOf("569") === 0) d = d.slice(3);
-  else if (d.length === 9 && d.charAt(0) === "9") d = d.slice(1);
-  return d;
-}
-function digitosFijo(tel) {
-  let d = String(tel || "").replace(/\D/g, "");
-  if (d.length === 11 && d.indexOf("56") === 0) d = d.slice(2);
-  else if (d.length === 10 && d.charAt(0) === "0") d = d.slice(1);   // forma antigua con 0 inicial
-  return d;
-}
 // Un teléfono ya guardado es fijo si, sin el +56, tiene 9 números y no empieza con 9
 function tipoTelefono(valor) {
   let d = String(valor || "").replace(/\D/g, "");
@@ -419,71 +509,63 @@ function telefonoCompleto(d) { return "+56 9 " + d.slice(0, 4) + " " + d.slice(4
 function fijoCompleto(d) {
   return d.charAt(0) === "2" ? "+56 2 " + d.slice(1, 5) + " " + d.slice(5) : "+56 " + d.slice(0, 2) + " " + d.slice(2, 5) + " " + d.slice(5);
 }
-function tipoElegido(campo) {
-  const r = document.querySelector('input[name="' + campo.id + '-tipo"]:checked');
-  return r ? r.value : "celular";
+// Decisión 228 (Kathy, después de la prueba con una persona mayor: "el teléfono debería ser solo un ítem, sacar opciones"
+// y "debe decir escriba el teléfono del acompañante"): un solo campo, sin elegir "Celular" o "Teléfono fijo".
+// Ya escrito "+56"; la persona escribe sus 9 números y la app reconoce sola si es celular (parte con 9) o fijo
+// (código de área del 2 al 8). Si escribe solo 8 números, se entiende que es un celular sin el 9 (como pedía antes la app).
+// También acepta el número pegado con +56 o con el 0 antiguo de los fijos.
+function digitosTelefono(valor) {
+  let d = String(valor || "").replace(/\D/g, "");
+  if (d.length === 11 && d.indexOf("56") === 0) d = d.slice(2);
+  else if (d.length === 10 && d.charAt(0) === "0") d = d.slice(1);
+  return d;   // decisión 241: ya no se agrega el 9 a un número de 8 (se pide escribir los 9)
 }
 // Lee el campo: "" si está vacío, null si el número no es válido, o el teléfono completo
 function leerTelefono(campo) {
-  if (tipoElegido(campo) === "fijo") {
-    const f = digitosFijo(campo.value);
-    if (!f) return "";
-    return f.length === 9 && /^[2-8]/.test(f) ? fijoCompleto(f) : null;
-  }
-  const d = ochoDigitos(campo.value);   // si pegó el número completo (+56 9 ...), se queda con los 8 últimos
+  const d = digitosTelefono(campo.value);
   if (!d) return "";
-  return d.length === 8 ? telefonoCompleto(d) : null;
+  if (d.length !== 9) return null;
+  if (d.charAt(0) === "9") return telefonoCompleto(d.slice(1));
+  return /^[2-8]/.test(d) ? fijoCompleto(d) : null;
 }
 function mensajeTelefono(campo) {
-  if (tipoElegido(campo) === "fijo" && /^9/.test(digitosFijo(campo.value))) return "Ese número parece de celular: elija \u201cCelular\u201d más arriba.";
-  return tipoElegido(campo) === "fijo"
-    ? "El teléfono fijo debe tener 9 números, con el código de área (por ejemplo, 2 2345 6789)."
-    : "El celular debe tener 8 números después de +56 9.";
+  const d = digitosTelefono(campo && campo.value);
+  if (d.length === 8) return "Falta un número: debe tener 9. Si es un celular, puede que falte el 9 del comienzo (por ejemplo, 9 1234 5678).";
+  return "Revise el número: debe tener 9 números. Por ejemplo: 9 1234 5678.";
 }
-const AYUDA_TEL = {
-  celular: "Escriba los 8 números que van después de +56 9. Por ejemplo: 1234&nbsp;5678.",
-  fijo: "Escriba los 9 números, con el código de área. Por ejemplo, en Santiago: 2&nbsp;2345&nbsp;6789."
-};
+// El número guardado se muestra sin el +56, que ya está escrito al lado
+function telefonoSinPais(valor) {
+  const d = digitosTelefono(valor);
+  if (d.length !== 9) return d;
+  return d.charAt(0) === "9" ? "9 " + d.slice(1, 5) + " " + d.slice(5) : (d.charAt(0) === "2" ? "2 " + d.slice(1, 5) + " " + d.slice(5) : d.slice(0, 2) + " " + d.slice(2, 5) + " " + d.slice(5));
+}
 function campoTelefonoHTML(idCampo, etiqueta, ayudaExtra, valor) {
-  const tipo = tipoTelefono(valor);
-  const radio = function (v, texto) {
-    return '<label class="opcion"><input type="radio" name="' + idCampo + '-tipo" value="' + v + '" data-tel-tipo="' + idCampo + '"' +
-      (tipo === v ? " checked" : "") + "> <span>" + texto + "</span></label>";
-  };
-  return '<fieldset class="telefono"><legend>' + etiqueta + "</legend>" +
-    '<div class="tel-tipo">' + radio("celular", "Celular") + radio("fijo", "Teléfono fijo") + "</div>" +
-    '<label for="' + idCampo + '">Número</label>' +
-    '<p class="ayuda" id="' + idCampo + '-ayuda">' + (ayudaExtra ? ayudaExtra + " " : "") + '<span id="' + idCampo + '-ayuda-tipo">' + AYUDA_TEL[tipo] + "</span></p>" +
-    '<div class="tel-grupo"><span class="prefijo" id="' + idCampo + '-prefijo" aria-hidden="true">' + (tipo === "fijo" ? "+56" : "+56 9") + "</span>" +
-    '<input type="tel" inputmode="numeric" id="' + idCampo + '" aria-describedby="' + idCampo + '-ayuda" autocomplete="off" value="' +
-    esc(tipo === "fijo" ? digitosFijo(valor) : ochoDigitos(valor)) + '"></div></fieldset>';
+  return '<div class="telefono"><label for="' + idCampo + '">' + etiqueta + "</label>" +
+    '<p class="ayuda" id="' + idCampo + '-ayuda">' + (ayudaExtra ? ayudaExtra + " " : "") +
+    "Escriba los 9 números. Por ejemplo: 9&nbsp;1234&nbsp;5678.</p>" +
+    '<div class="tel-grupo"><span class="prefijo" aria-hidden="true">+56</span>' +
+    '<input type="tel" inputmode="numeric" class="solo-numeros" id="' + idCampo + '" aria-describedby="' + idCampo + '-ayuda" autocomplete="off" value="' +
+    esc(telefonoSinPais(valor)) + '"></div></div>';
 }
-// Al cambiar entre celular y fijo, cambian el "+56 9"/"+56" y la ayuda
-document.addEventListener("change", function (e) {
-  const idCampo = e.target.getAttribute && e.target.getAttribute("data-tel-tipo");
-  if (!idCampo) return;
-  const tipo = e.target.value;
-  const pre = document.getElementById(idCampo + "-prefijo"); if (pre) pre.textContent = tipo === "fijo" ? "+56" : "+56 9";
-  const ay = document.getElementById(idCampo + "-ayuda-tipo"); if (ay) ay.innerHTML = AYUDA_TEL[tipo];
-  const c = document.getElementById(idCampo); if (c) c.removeAttribute("aria-invalid");
-});
 
 // Decisión 79: si la hora del paso cae de madrugada (00:00 a 05:59), se avisa que se puede marcar antes de acostarse.
 // La hora oficial no cambia (R1 y CA1); solo se ayuda a marcarlo a tiempo.
+// Decisión 244 (Kathy: "eso queda para el ayuno… cuando tiene que llegar temprano… eso no debería aparecer"):
+// el aviso sale solo en "Última comida" (el ayuno), no en la llegada, la ropa ni el acompañante
 function madrugadaHTML(paso) {
-  if (paso.hecho || paso.fecha <= ahora()) return "";
+  if (paso.hecho || paso.fecha <= ahora() || !esAyuno(paso)) return "";
   const h = paso.fecha.getHours();
-  if (h >= 6 || esLlegada(paso)) return "";
+  if (h >= 6) return "";
   return '<p class="madrugada"><span aria-hidden="true">🌙</span> Esta hora es de madrugada. Puede marcarlo antes, al acostarse.</p>';
 }
 
 // "¿Por qué es importante?" plegado: junta el aviso de paso clave y la explicación, para que el paso quepa en la pantalla
-function porQueCortoHTML(paso) {
+function porQueCortoHTML(paso, est) {
   const d = datos.detalles[paso.id];
   if (!paso.critico && !(d && d.por_que)) return "";
   return '<details class="como"><summary>¿Por qué es importante?</summary>' +
-    (paso.critico ? '<p class="aviso-critico">' + AVISO_CRITICO + "</p>" : "") +
-    (d && d.por_que ? "<p>" + esc(d.por_que) + "</p>" : "") + "</details>";
+    (paso.critico ? '<p class="aviso-critico">' + avisoCritico(est) + "</p>" : "") +
+    (d && d.por_que ? "<p>" + esc(conPalabra(d.por_que, est)) + "</p>" : "") + "</details>";
 }
 
 function notaHTML(paso, idPaciente) {
@@ -492,8 +574,11 @@ function notaHTML(paso, idPaciente) {
 }
 
 // Felicitación al marcar un paso: no bloquea, no mueve el foco y el lector de pantalla la lee
-const MENSAJE_APLAUSO = "¡Bien hecho! Está más cerca de su intervención. Su equipo le espera.";
 function mostrarAplauso() {
+  const pac = buscarPaciente(recuperar("paciente", null));
+  const termino = pac ? textoTermino(estadoPaciente(pac)) : "";
+  if (termino) { decir("¡Listo! " + termino); return; }   // decisión 236: la tarjeta "¡Listo!" ya está en pantalla
+  const MENSAJE_APLAUSO = "¡Bien hecho! Está más cerca de " + palabraActual().su + ". Su equipo le espera.";
   const h1 = main.querySelector("h1");
   if (!h1) return;
   const caja = document.createElement("div");
@@ -511,7 +596,7 @@ function pantallaCodigo(error) {
   return '<h1 tabindex="-1">Le damos la bienvenida</h1>' +
     // Decisión 191 (Kathy: "me gustaba la otra bienvenida" y "quiero que conserves las dos pantallas"):
     // vuelve la bienvenida de la v36 con sus dos recuadros; después sigue la pantalla "Cómo se usa esta guía" (189).
-    '<p class="acompana">Esta es una guía simple que le indica, paso a paso, qué hacer para prepararse antes de su procedimiento. ' +
+    '<p class="acompana">Esta es una guía simple que le indica, paso a paso, qué hacer para prepararse antes de su cirugía o examen. ' +
     "Le diremos el día y la hora de cada paso, y podrá marcar lo que ya hizo.</p>" +
     '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong> Si tiene dudas, puede pedir ayuda a enfermería desde esta misma guía, con el botón "Pedir ayuda".</p>' +
     "<p>Para empezar, escriba su número de Historia Clínica. Está en el papel que le entregaron en la consulta.</p>" +
@@ -534,7 +619,7 @@ function textoHoy() {
   const a = ahora();
   // Decisión 187 (Kathy: "quizás omite que esa fecha y hora son simuladas"): ya no se agrega "(fecha y hora simuladas…)"
   // (decisión 166); el aviso de prueba o demostración ya dice que los datos son inventados
-  return "Hoy es " + formatoDiaCompleto(a) + " y son las " + formatoHora(a) + " horas.";
+  return "Hoy es " + formatoDiaCompleto(a) + " y son las " + horaHoras(a) + ".";
 }
 setInterval(function () {
   const e = document.querySelector(".fecha-hoy");
@@ -554,14 +639,14 @@ function intervencionNoRealizada(est) {
 function avisoNoRealizadaHTML(est) {
   const t = intervencionNoRealizada(est); if (!t) return "";
   return '<div class="alerta aviso-no-realizada" role="status"><p><strong>' +
-    (t === "no-se-realiza" ? "Su intervención no se realizará." : "Su intervención del " + esc(formatoDiaCompleto(est.fechaCirugia)) +
+    (t === "no-se-realiza" ? "Su " + palabraPaciente(est).n + " no se realizará." : "Su " + palabraPaciente(est).n + " del " + esc(formatoDiaCompleto(est.fechaCirugia)) +
       ((recuperar("ingreso-" + est.paciente.id, null) || {}).antes ? " no se realizará en esa fecha." : " no se realizó.")) + "</strong> " +
-    (t === "no-se-realiza" ? (est.plan.some(esMedicamento) ? "Pregunte a su médico qué hacer con el medicamento que suspendió. " : "") + "Si tiene dudas, use el botón Pedir ayuda."
-      : "Enfermería le llamará para darle otra fecha. Cuando la tenga, aquí verá de nuevo sus pasos. " +
-        (medSuspendidoOVencido(est) ? "Pregunte a su médico qué hacer con el medicamento mientras espera la nueva fecha. " : "") + "Si tiene dudas, use el botón Pedir ayuda.") + "</p></div>";
+    (t === "no-se-realiza" ? "Si tiene dudas, use el botón Pedir ayuda."
+      : "Enfermería le llamará para darle otra fecha. Cuando la tenga, aquí verá de nuevo sus pasos. Si tiene dudas, use el botón Pedir ayuda.") + "</p></div>";
 }
-// Decisión 221 (revisión v54, falla 1): si la intervención se posterga y el paciente ya suspendió el medicamento (o ya
-// debía hacerlo), solo se le dice que pregunte a su médico qué hacer; la guía no indica que lo retome ni que siga sin tomarlo
+// Decisión 221: la tarjeta de "Por reagendar" muestra si el paciente ya suspendió el medicamento (o ya debía hacerlo).
+// Decisión 243 (Kathy: "es agregarle cosas extras que el jurado podría cuestionar"): sin instrucción sobre el medicamento,
+// ni en la guía del paciente ni en la tarjeta; el paciente tiene "Si tiene dudas, use el botón Pedir ayuda"
 function medSuspendidoOVencido(est) {
   const med = est.plan.find(esMedicamento);
   return !!med && (med.hecho || med.fecha <= ahora());
@@ -572,24 +657,31 @@ function avisoCambioHTML(est, enPlan) {
   const mismoDia = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
   // Decisión 186 (Kathy: "hazla más compacta"): un solo renglón con la hora nueva y la de antes (CA3), igual en Inicio,
   // Pasos y Acompañante. Si cambió el día, se escriben las dos fechas completas.
-  const ahoraTxt = mismoDia ? "a las " + formatoHora(est.fechaCirugia) + " horas" : esc(textoCirugia(est.fechaCirugia).toLowerCase());
-  const antesTxt = mismoDia ? "a las " + formatoHora(est.fechaOriginal) : esc(textoCirugia(est.fechaOriginal).toLowerCase());
-  return '<div class="alerta aviso-corto" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ":</strong> ahora " +
-    ahoraTxt + " (antes " + antesTxt + ")." + avisoPasosDesmarcadosHTML(est, true) + (enPlan === true ? "" : ' <a href="#plan">Ver qué cambió</a>') + "</p></div>";
+  // Decisión 235: la hora nueva primero y destacada; la anterior abajo, más chica, con "ya no vale"
+  // En Inicio ("corto") el aviso lleva la fecha completa, y el recuadro de abajo ya no la repite (decisión 238, espacio para R2)
+  const ahoraTxt = enPlan === "corto" ? esc(formatoDiaCompleto(est.fechaCirugia) + ", " + horaHoras(est.fechaCirugia)) :
+    mismoDia ? "a las " + horaHoras(est.fechaCirugia) : esc(textoCirugia(est.fechaCirugia).toLowerCase());
+  const antesTxt = mismoDia ? "a las " + formatoHora(est.fechaOriginal) : esc(formatoDiaCompleto(est.fechaOriginal) + ", a las " + formatoHora(est.fechaOriginal));
+  return '<div class="alerta aviso-corto" role="alert"><p><strong>Su ' + palabraPaciente(est).n + ' cambió de ' + (mismoDia ? "hora" : "fecha") + (enPlan === "corto" ? ". Ahora: " : ". Ahora es ") +
+    ahoraTxt + ".</strong> " + '<span class="antes-chico">Antes era ' + antesTxt + ": ya no vale.</span>" +
+    avisoPasosDesmarcadosHTML(est, true) + (enPlan === true ? "" : ' <a href="#plan">Ver qué cambió</a>') + "</p></div>";
 }
 // Decisión 185 (Kathy: "quizás el comienzo debería ser más explicativo para un adulto mayor" y "colocaría las tres frases"):
 // tres frases de cómo se usa la guía. Se ven abiertas en la bienvenida (pantalla del número); en Inicio quedan plegadas en una
 // línea, porque abiertas dejaban la fecha del paso fuera de la primera pantalla del celular (R2). En "Antes de empezar" no van,
 // porque empujaban el formulario fuera de la primera pantalla (decisión 160)
-const FRASES_COMO_USAR = "<li>Aquí verá, uno por uno, los pasos para prepararse para su intervención.</li>" +
-  "<li>Cuando haga un paso, toque «Ya lo hice» y le mostraremos el siguiente.</li>" +
-  "<li>Si tiene dudas, toque «Pedir ayuda».</li>";
+// Decisión 227 (Kathy, después de la prueba: "aclara el botón de ayuda"): la frase 3 dice dónde está el botón y qué pasa al tocarlo
+function frasesComoUsar(est) {
+  return "<li>Aquí verá, uno por uno, los pasos para prepararse para " + palabraPaciente(est).su + ".</li>" +
+    "<li>Cuando haga un paso, toque «Ya lo hice» y le mostraremos el siguiente.</li>" +
+    "<li>Si tiene dudas, toque «Pedir ayuda», arriba en la pantalla. Ahí puede pedir que enfermería le llame.</li>";
+}
 // Decisión 189 (Kathy: "quizás debería ir una pantalla completa del uso de la aplicación"): al entrar, antes de Inicio,
 // una pantalla con las tres frases y un botón para seguir. Sale la primera vez en este navegador y se puede volver a ver
 // desde Inicio, en "¿Cómo se usa esta guía?"
-function pantallaComoUsar() {
+function pantallaComoUsar(est) {
   return '<h1 tabindex="-1">Cómo se usa esta guía</h1>' +
-    '<ol class="como-usar-pasos">' + FRASES_COMO_USAR + "</ol>" +
+    '<ol class="como-usar-pasos">' + frasesComoUsar(est) + "</ol>" +
     '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong></p>' +
     '<p><button type="button" class="ancho" id="entendido-uso">Entendido, ver mi plan</button></p>';
 }
@@ -617,13 +709,13 @@ function pantallaInicio(est) {
     const conf = confirmacionReprog(est.cambio);
     // Decisión 216 (2.ª revisión, falla A): la frase del medicamento solo si ese fue el motivo (al reagendar por "No se presentó" no)
     const porMed = /suspensión del medicamento/i.test(est.cambio.motivo || "");
-    const fraseMed = porMed ? " No se cumplió a tiempo la suspensión de su medicamento, que debía hacerse días antes de la intervención." : "";
+    const fraseMed = porMed ? " No se cumplió a tiempo la suspensión de su medicamento, que debía hacerse días antes " + palabraPaciente(est).dela + "." : "";
     const id = esc(est.paciente.id);
     html += '<div class="alerta" role="alert">' +
-      (conf === "confirmo" ? "<p><strong>Su intervención se cambió.</strong>" + fraseMed + "</p>"
-        : "<p><strong>Enfermería le propone una nueva fecha para su intervención.</strong>" + fraseMed + "</p>") +
-      (porMed && med && !med.hecho ? "<p><strong>Suspenda el medicamento " + esc(med.cuando.charAt(0).toLowerCase() + med.cuando.slice(1)) + ".</strong></p>" : "") +
-      "<p><strong>" + (conf === "confirmo" ? "Su nueva intervención es " : "Nueva fecha propuesta: ") + esc(textoCirugia(est.fechaCirugia).toLowerCase()) + ".</strong> Antes era " + esc(textoCirugia(est.fechaOriginal).toLowerCase()) + ".</p>" +
+      (conf === "confirmo" ? "<p><strong>Su " + palabraPaciente(est).n + " se cambió.</strong>" + fraseMed + "</p>"
+        : "<p><strong>Enfermería le propone una nueva fecha para " + palabraPaciente(est).su + ".</strong>" + fraseMed + "</p>") +
+      (porMed && med && !med.hecho ? "<p><strong>Suspenda el medicamento " + esc(horaClara(med.cuando.charAt(0).toLowerCase() + med.cuando.slice(1))) + ".</strong></p>" : "") +
+      "<p><strong>" + (conf === "confirmo" ? "La nueva fecha de " + palabraPaciente(est).su + " es " : "Nueva fecha propuesta: ") + esc(textoCirugia(est.fechaCirugia).toLowerCase()) + ".</strong> Antes era " + esc(textoCirugia(est.fechaOriginal).toLowerCase()) + ".</p>" +
       (conf === "pendiente" ? '<p>¿Puede venir ese día?</p><div class="botones"><button type="button" data-conf-reprog="' + id + '" data-estado="confirmo" data-quien="paciente en su guía">Sí, confirmo la nueva fecha</button>' +
         '<button type="button" class="secundario" data-conf-reprog="' + id + '" data-estado="no-acepta" data-quien="paciente en su guía">No puedo ese día</button></div>' : "") +
       (conf === "no-acepta" ? "<p>Usted nos dijo que no puede ese día. Enfermería le llamará para buscar otra fecha.</p>" : "") +
@@ -632,20 +724,26 @@ function pantallaInicio(est) {
   html += avisoEnfermeriaHTML(est);
   // Decisión 184 (Kathy: "esto debe ir arriba antes que el primer paso"): qué intervención es y cuándo va arriba, antes del paso.
   // Usa siempre la fecha vigente (est.fechaCirugia, ya con el cambio de hora si lo hay). El N.º de Historia Clínica y
-  // con el N.º de Historia Clínica arriba (Kathy: "debería ir arriba"). "¿Dónde es mi intervención?" sigue abajo, para que la fecha del paso se vea sin bajar (R2)
+  // con el N.º de Historia Clínica arriba (Kathy: "debería ir arriba"). "¿Dónde me van a operar?" sigue abajo, para que la fecha del paso se vea sin bajar (R2)
   const cambioHora = est.plan.some(function (p) { return p.cambio; }) && !esReprogramada(est);
   const cirugiaTop = (tipoId ? '<p class="ayuda hc-top">' + esc(tipoId) + ': <span class="sin-corte">' + esc(est.paciente.id) + "</span></p>" : "") +
-    '<p class="cirugia-top">Su intervención es: <strong>' + esc(est.procedimiento.nombre) + "</strong><br>" +
-    (cambioHora ? "<strong>" + esc(textoCirugia(est.fechaCirugia)) + "</strong>" : esc(textoCirugia(est.fechaCirugia))) + "</p>";
+    // Si el nombre ya empieza con la palabra ("Cirugía de vesícula…"), no se repite "Su cirugía es:" (ahorra una línea, R2)
+    '<p class="cirugia-top">' + (est.procedimiento.nombre.toLowerCase().indexOf(palabraPaciente(est).n) === 0 ? "" : "Su " + palabraPaciente(est).n + " es: ") +
+    "<strong>" + esc(est.procedimiento.nombre) + "</strong><br>" +
+    // Decisión 238: la fecha más corta ("Jueves 14 de enero de 2027, 09:30 horas (9:30 a. m.)") para que quepa el lugar;
+    // si cambió, la fecha nueva ya está en el aviso de arriba y aquí no se repite
+    (cambioHora ? "" : esc(fechaCortaPaciente(est.fechaCirugia)) + ", ") +
+    // Decisión 238 (Kathy: "debe decir el lugar en donde será la intervención"): el lugar va aquí mismo
+    esc(cambioHora ? lugarCorto().charAt(0).toUpperCase() + lugarCorto().slice(1) : lugarCorto()) + ".</p>";
   const datosIntervencion =
     // Decisión 81: se abre ahí mismo y muestra la dirección (antes era un botón que bajaba a otra tarjeta y en la primera visita no hacía nada)
-    '<details class="donde"><summary>¿Dónde es mi intervención?</summary><div class="donde-detalle">' + lugarHTML() + "</div></details>";
+    '<details class="donde"><summary>' + palabraPaciente(est).donde + '</summary><div class="donde-detalle">' + lugarHTML() + "</div></details>";
   // Primer paso: pedir los datos del acompañante si todavía no hay teléfono
   if (!acompanante(est.paciente).telefono && !recuperar("ac-despues-" + est.paciente.id, false)) {
     // Decisión 160 (Kathy, revisión como adulto mayor): el formulario va primero; los datos de la intervención quedan
     // plegados debajo (antes el formulario empezaba como a pantalla y media hacia abajo)
     return html + formAcompanante(est, true) +
-      '<details class="como datos-primera"><summary>Ver los datos de su intervención</summary>' + cirugiaTop + datosIntervencion +
+      '<details class="como datos-primera"><summary>Ver los datos de ' + palabraPaciente(est).su + '</summary>' + cirugiaTop + datosIntervencion +
       "<p>Revise que sean correctos. Si algo está mal, pida ayuda.</p>" + misDatosHTML(est) + "</details>";
   }
 
@@ -671,17 +769,17 @@ function pantallaInicio(est) {
   // intervención con el ayuno pendiente a las 05:00, la fecha del paso quedaba a 1.098 px (fuera de la primera pantalla)
   let seccionLlegada = "";
   if (esDiaIntervencion && (llego || ingresoSi || !sigEsLlegada) && !intervencionNoRealizada(est)) {
-    seccionLlegada = '<section class="tarjeta principal" aria-labelledby="titulo-llegada"><h2 id="titulo-llegada">Hoy es su intervención</h2>' +
+    seccionLlegada = '<section class="tarjeta principal" aria-labelledby="titulo-llegada"><h2 id="titulo-llegada">Hoy es ' + palabraPaciente(est).su + '</h2>' +
       (ingresoSi ? '<p class="confirmado"><strong>✔ Enfermería registró su ingreso.</strong></p>'
         : llego
-        ? '<p class="confirmado"><strong>✔ Usted avisó que llegó</strong> a las ' + formatoHora(new Date(llego)) + " horas. Enfermería ya sabe que está aquí.</p>"
+        ? '<p class="confirmado"><strong>✔ Usted avisó que llegó</strong> a las ' + horaHoras(new Date(llego)) + ". Enfermería ya sabe que está aquí.</p>"
         : "<p>Cuando llegue a admisión (" + esc(datos.establecimiento.recepcion || "mesón de admisión") + "), toque este botón para avisar a enfermería.</p>" +
           '<button type="button" class="ancho" id="ya-llegue">Ya llegué a admisión</button>' + atrasoHTML(est)) +
       "</section>";
   }
 
   if (!sig) {
-    html += '<div class="tarjeta principal"><h2>¡Listo!</h2><p>Ya hizo todos los pasos. Lo esperamos en el centro.</p></div>';
+    html += terminoHTML(est);
   } else {
     // Recordatorio dentro de la app: si ya es hora o falta poco (menos de 3 horas)
     const horas = (sig.fecha - ahora()) / 3600000;
@@ -701,17 +799,17 @@ function pantallaInicio(est) {
       // Decisión 182 (Kathy): si es el primer paso de la preparación, el título lo dice ("Su primer paso"), sin agregar una línea (R2)
       '<div class="sig-cabeza"><h2 id="titulo-sig">' + (est.plan[0] && sig.id === est.plan[0].id ? "Su primer paso" : "Su siguiente paso") + "</h2>" +
       (sig.critico ? '<span class="etiqueta critico">Muy importante</span>' : "") + "</div>" +
-      '<p class="cuando">' + esc(sig.cuando) + "</p>" +
+      '<p class="cuando">' + esc(horaClara(sig.cuando)) + "</p>" +
       recordatorio +
       '<p class="titulo-paso">' + iconoHTML(sig) + "<strong>" + esc(sig.titulo) + "</strong></p>" +
-      (sig.cambio ? "<p><del>Antes: " + esc(sig.cuandoAnterior) + "</del></p>" : "") +
+      (sig.cambio ? antesChicoHTML(sig.cuandoAnterior) : "") +
       // Todo el paso en una pantalla de celular (decisión de Kathy): qué hacer, el botón y lo demás plegado
       '<p class="texto-paso">' + esc(sig.texto_simple || "") + "</p>" + madrugadaHTML(sig) +
       // "Ya lo hice" y "Escuchar" en la misma fila para que la tarjeta ocupe menos alto (Kathy: "compactar"); con texto grande se ponen uno bajo el otro
       '<div class="sig-botones"><button type="button" class="ancho" data-hecho="' + esc(sig.id) + '">' + (sigEsLlegada && esDiaIntervencion ? "Ya llegué al centro" : "Ya lo hice") + "</button>" +
       (puedeHablar() ? '<button type="button" class="secundario" id="escuchar" aria-pressed="false"><span aria-hidden="true">🔊</span> Escuchar</button>' : "") + "</div>" +
       (sigEsLlegada && esDiaIntervencion && !llego && !ingresoSi ? atrasoHTML(est) : "") +
-      porQueCortoHTML(sig) + notaHTML(sig, est.paciente.id) + detalleHTML(sig, est.paciente.id) +
+      porQueCortoHTML(sig, est) + notaHTML(sig, est.paciente.id) + detalleHTML(sig, est.paciente.id, est) +
       "</section>";
   }
 
@@ -729,18 +827,19 @@ function pantallaInicio(est) {
   // Pasos muy importantes sin marcar a menos de 24 h: se avisa al paciente y aparece en la lista de enfermería (R7)
   const criticos = necesitaAyuda(est.fechaCirugia, est.plan, ahora()).filter(function (f) { return !esLlegada(f); });
   if (criticos.length) {
-    html += '<div class="recordatorio"><p><strong>Falta poco para su intervención.</strong> Todavía no ha marcado ' +
+    html += '<div class="recordatorio"><p><strong>Falta poco para ' + palabraPaciente(est).su + '.</strong> Todavía no ha marcado ' +
       (criticos.length === 1 ? "este paso importante:" : "estos pasos importantes:") + "</p><ul>" +
       criticos.map(function (c) { return "<li>" + esc(c.titulo) + "</li>"; }).join("") + "</ul>" +
-      "<p>Son clave para que su intervención se pueda hacer el día indicado. Ya le avisamos a enfermería, que podría llamarle. Si ya los hizo, márquelos. Si tiene dudas, estamos para ayudarle.</p>" +
+      "<p>Son clave para que " + palabraPaciente(est).su + " se pueda hacer el día indicado. Ya le avisamos a enfermería, que podría llamarle. Si ya los hizo, márquelos. Si tiene dudas, estamos para ayudarle.</p>" +
       '<p><a class="boton ancho" href="#ayuda">Pedir ayuda</a></p></div>';
   }
 
   // Decisión 163 (revisión como adulto mayor): sin la tarjeta que repetía la intervención (ya está arriba y en
-  // "¿Dónde es mi intervención?") ni los botones "Ver todo mi plan" (= pestaña Pasos) y "Compartir con mi acompañante" (= WhatsApp)
+  // "¿Dónde me van a operar?") ni los botones "Ver todo mi plan" (= pestaña Pasos) y "Compartir con mi acompañante" (= WhatsApp)
   html += enviarPlanHTML(est);
 
   // Decisión 118 (Kathy): "Ver mis datos" va al final, porque se usa poco y no debe quitar espacio a los pasos
+  html += volverPasosHTML();
   html += '<details class="como"><summary>Ver mis datos</summary>' + misDatosHTML(est) + cambiarClaveHTML(est.paciente.id) + "</details>";
 
   // Decisión 164: en el enlace de prueba (paciente.html) no aparece "Modo demostración": confundía a quien prueba
@@ -753,9 +852,9 @@ function pantallaPlan(est) {
   const porEnf = recuperar("por-enf-" + est.paciente.id, {});
   // Decisión 182 (Kathy: "esto debe ir al principio, que la cirugía cambió"): el aviso de cambio también va arriba en "Pasos"
   let html = '<h1 tabindex="-1">Todo mi plan</h1>' + avisoNoRealizadaHTML(est) + avisoCambioHTML(est, true) +
-    '<p class="cirugia"><strong>Su intervención:</strong> ' + esc(est.procedimiento.nombre) + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + "</p>";
+    '<p class="cirugia"><strong>Su ' + palabraPaciente(est).n + ':</strong> ' + esc(est.procedimiento.nombre) + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + "</p>";
   if (intervencionNoRealizada(est)) return html;   // decisión 216
-  html += "<p>Marque cada paso cuando lo haya hecho.</p>";
+  html += terminoHTML(est) + "<p>Marque cada paso cuando lo haya hecho.</p>";
   let diaActual = "";
   html += '<ul class="pasos">';
   est.plan.forEach(function (p) {
@@ -769,16 +868,15 @@ function pantallaPlan(est) {
     html += '<li class="paso' + (p.hecho ? " hecho" : "") + (p.cambio ? " cambio" : "") + '">' +
       '<label class="marcar"><input type="checkbox" data-paso="' + esc(p.id) + '"' + (p.hecho ? " checked" : "") + ">" +
       "<span><span class=\"titulo\">" + iconoHTML(p) + esc(p.titulo) + "</span>" +
-      '<span class="cuando-lista">' + esc(p.cuando) + "</span></span></label>" +
-      "<p>" + esc(p.texto_simple || "") + "</p>" + madrugadaHTML(p) + porQueCortoHTML(p) + notaHTML(p, est.paciente.id) + detalleHTML(p, est.paciente.id) +
+      '<span class="cuando-lista">' + esc(horaClara(p.cuando)) + "</span></span></label>" +
+      "<p>" + esc(p.texto_simple || "") + "</p>" + madrugadaHTML(p) + porQueCortoHTML(p, est) + notaHTML(p, est.paciente.id) + detalleHTML(p, est.paciente.id, est) +
       // Decisión 102 (Kathy): sin etiqueta de tipo ("Hacer / No hacer / Llevar"); parecía botón y repetía lo que dice la hora
       (p.critico || p.hecho ? "<p>" + (p.critico ? '<span class="etiqueta critico">Muy importante</span> ' : "") +
         (p.hecho ? '<span class="estado-hecho">✔ Hecho</span>' : "") + "</p>" : "") +
       (p.hecho && porEnf[p.id] ? '<p class="por-enfermeria">✔ Lo marcó enfermería: ' + esc(porEnf[p.id].detalle) + "</p>" : "") +
       (p.hecho ? preguntaTardeHTML(est, p.id) : "") +   // decisión 220
       // Decisión 162: el aviso de paso clave ya no se repite en cada paso; queda dentro de "¿Por qué es importante?"
-      (p.cambio ? "<p><strong>Cambió:</strong><br><del>Antes: " + esc(p.cuandoAnterior) + "</del><br>" +
-        "<ins>Ahora: " + esc(p.cuando) + "</ins></p>" : "") +
+      (p.cambio ? '<p class="ahora-grande"><strong>Cambió. Ahora: ' + esc(horaClara(p.cuando)) + "</strong></p>" + antesChicoHTML(p.cuandoAnterior) : "") +
       "</li>";
   });
   html += "</ul>";
@@ -787,10 +885,12 @@ function pantallaPlan(est) {
 
 // 5d. Vista simple para el acompañante (y sus datos de contacto)
 function pantallaSimple(est) {
-  let html = '<h1 tabindex="-1">Plan para la ' + esc(est.procedimiento.nombre.charAt(0).toLowerCase() + est.procedimiento.nombre.slice(1)) + "</h1>" +
+  // Decisión 240 (Kathy: "en la parte de acompañante cámbiale el título: compartir con mi acompañante"). Quien abre el
+  // enlace del plan como acompañante sigue viendo "Plan para…", porque para esa persona el título nuevo no tiene sentido
+  let html = '<h1 tabindex="-1">' + (entroComoAcompanante() ? "Plan para la " + esc(est.procedimiento.nombre.charAt(0).toLowerCase() + est.procedimiento.nombre.slice(1)) : "Compartir con mi acompañante") + "</h1>" +
     avisoNoRealizadaHTML(est) + avisoCambioHTML(est) +
     pacienteHTML(est) +
-    '<p class="cirugia"><strong>Intervención:</strong> ' + textoCirugia(est.fechaCirugia) + "</p>" + procedimientoHTML(est) + lugarHTML() +
+    '<p class="cirugia"><strong>Cuándo:</strong> ' + textoCirugia(est.fechaCirugia) + "</p>" + procedimientoHTML(est) + lugarHTML() +
     "<p><strong>Acompañante:</strong> " + nombreAcompanante(est.paciente) + "</p>";
   if (intervencionNoRealizada(est)) return html + '<details class="como cambiar-datos"><summary>Cambiar datos de contacto</summary>' + formAcompanante(est, false) + "</details>";   // decisión 216
   html +=
@@ -800,9 +900,12 @@ function pantallaSimple(est) {
     '<ol class="simple">';
   est.plan.forEach(function (p) {
     html += '<li><span class="' + (p.hecho ? "estado-hecho" : "estado-pendiente") + '">' + (p.hecho ? "✔ Realizado" : "○ Pendiente") + "</span> · " +
-      "<strong>" + esc(p.cuando) + ":</strong> " + esc(p.titulo) + "</li>";
+      "<strong>" + esc(horaClara(p.cuando)) + ":</strong> " + esc(p.titulo) + "</li>";
   });
-  html += "</ol>" + enviarPlanHTML(est);
+  html += "</ol>" + enviarPlanHTML(est) +
+    // Decisión 232 (Kathy, prueba con una persona mayor: "le costó encontrar nuevamente los pasos después de compartir el plan";
+    // "quizás añadir un botón que diga volver a mis pasos"): justo debajo de WhatsApp, un botón que lleva a la pestaña Pasos
+    volverPasosHTML();
   // El formulario queda plegado; se abre solo si falta el teléfono del acompañante (para poder enviar por WhatsApp)
   html += '<details class="como cambiar-datos"' + (acompanante(est.paciente).telefono ? "" : " open") + '><summary>Cambiar datos de contacto</summary>' +
     formAcompanante(est, false) + "</details>";
@@ -829,8 +932,8 @@ function misDatosHTML(est) {
     fila("Nombre", esc(nombre)) +
     fila("Teléfono", recuperar("telefono-" + p.id, "") ? esc(recuperar("telefono-" + p.id, "")) : "") +
     fila(esc(tipoId), esc(p.id)) +
-    fila("Código de su cirugía", esc(p.codigo)) +
-    fila("Intervención", esc(est.procedimiento.nombre) + (esp ? " (" + esc(esp) + ")" : "")) +
+    fila("Código de " + palabraPaciente(est).su, esc(p.codigo)) +
+    fila(palabraPaciente(est).Nombre, esc(est.procedimiento.nombre) + (esp ? " (" + esc(esp) + ")" : "")) +
     fila("Día y hora", esc(textoCirugia(est.fechaCirugia))) +
     fila("Lugar", esc(datos.establecimiento.nombre) + ", " + esc(d.calle) + ", " + esc(d.comuna)) +
     fila("Acompañante", nombreAcompanante(p)) +
@@ -849,15 +952,15 @@ function formAcompanante(est, primeraVez) {
     '<form id="form-acompanante" novalidate' + (primeraVez ? ' data-primera="si"' : "") + ">" +
     '<fieldset class="grupo-datos"><legend>' + (primeraVez ? "1. Sus datos" : "Paciente") + "</legend>" +
     '<label for="pac-nombre">' + (primeraVez ? "Su nombre completo" : "Nombre completo del paciente") + "</label>" +
-      '<input type="text" id="pac-nombre" autocomplete="off" value="' + esc(recuperar("nombre-" + est.paciente.id, "")) + '">' +
-    campoTelefonoHTML("pac-telefono", primeraVez ? "Su teléfono" : "Teléfono del paciente", "", recuperar("telefono-" + est.paciente.id, "")) +
+      '<input type="text" id="pac-nombre" autocomplete="off" autocapitalize="words" class="campo-nombre solo-letras" value="' + esc(recuperar("nombre-" + est.paciente.id, "")) + '">' +
+    campoTelefonoHTML("pac-telefono", primeraVez ? "Escriba su teléfono" : "Escriba el teléfono del paciente", "", recuperar("telefono-" + est.paciente.id, "")) +
     "</fieldset>" +
-    '<fieldset class="grupo-datos"><legend>' + (primeraVez ? "2. Su acompañante el día de la intervención" : "Acompañante el día de la intervención") + "</legend>" +
+    '<fieldset class="grupo-datos"><legend>' + (primeraVez ? "2. Su acompañante el día " : "Acompañante el día ") + palabraPaciente(est).dela + "</legend>" +
     (primeraVez ? '<p class="ayuda">Debe venir con un adulto que le acompañe y le lleve de vuelta a casa. Revise si estos datos son correctos.</p>' : "") +
-    '<label for="ac-nombre">Nombre completo del acompañante</label><input type="text" id="ac-nombre" autocomplete="off" value="' + esc(a.nombre) + '">' +
+    '<label for="ac-nombre">Nombre completo del acompañante</label><input type="text" id="ac-nombre" autocomplete="off" autocapitalize="words" class="campo-nombre solo-letras" value="' + esc(a.nombre) + '">' +
     '<label for="ac-parentesco">Parentesco</label><p class="ayuda" id="ac-parentesco-ayuda">Por ejemplo: hija, esposo, vecina.</p>' +
-    '<input type="text" id="ac-parentesco" aria-describedby="ac-parentesco-ayuda" autocomplete="off" value="' + esc(a.parentesco) + '">' +
-    campoTelefonoHTML("ac-telefono", "Teléfono del acompañante", "", a.telefono) +
+    '<input type="text" id="ac-parentesco" aria-describedby="ac-parentesco-ayuda" autocomplete="off" class="solo-letras" value="' + esc(a.parentesco) + '">' +
+    campoTelefonoHTML("ac-telefono", "Escriba el teléfono del acompañante", "", a.telefono) +
     "</fieldset>" +
     '<p id="ac-estado" role="status" class="error"></p>' +
     '<p><button type="submit" class="ancho">Guardar datos</button></p>' +
@@ -912,7 +1015,7 @@ function pantallaAyuda(est) {
       '<textarea id="duda" rows="3" aria-describedby="duda-ayuda"></textarea>' +
       '<p><button type="submit" class="ancho" id="pedir-ayuda">Pedir que me llamen</button></p><p id="ayuda-estado" role="status"></p></form>';
   }
-  html += "</div>";
+  html += "</div>" + volverPasosHTML();   // decisión 239
   return html;
 }
 
@@ -1422,8 +1525,8 @@ function formAcompananteEnfHTML(p) {
   const id = esc(p.id);
   return '<details class="como"><summary>Tomar datos del acompañante</summary>' +
     '<form class="form-ac-enf" data-ac-enf="' + id + '">' +
-    '<label for="acenf-nombre-' + id + '">Nombre</label><input type="text" id="acenf-nombre-' + id + '" autocomplete="off" value="' + esc(a.nombre) + '">' +
-    '<label for="acenf-par-' + id + '">Parentesco</label><input type="text" id="acenf-par-' + id + '" autocomplete="off" value="' + esc(a.parentesco) + '">' +
+    '<label for="acenf-nombre-' + id + '">Nombre</label><input type="text" id="acenf-nombre-' + id + '" autocomplete="off" autocapitalize="words" class="campo-nombre solo-letras" value="' + esc(a.nombre) + '">' +
+    '<label for="acenf-par-' + id + '">Parentesco</label><input type="text" id="acenf-par-' + id + '" autocomplete="off" class="solo-letras" value="' + esc(a.parentesco) + '">' +
     campoTelefonoHTML("acenf-tel-" + id, "Teléfono", "", a.telefono) +
     '<p><button type="submit">Guardar acompañante</button></p><p id="acenf-estado-' + id + '" role="status"></p></form></details>';
 }
@@ -1791,8 +1894,8 @@ function medFlujoHTML(n, momento) {
     // Decisión 128 (Kathy: "aquí debería poder también registrar al acompañante"): si respondió el acompañante,
     // la enfermera anota o corrige su nombre, parentesco y teléfono en la misma llamada (es opcional)
     (a.telefono ? "" : '<div id="med-ac-box-' + id + '" class="med-ac" hidden><p class="ayuda">Datos del acompañante (opcional, si los da en la llamada):</p>' +
-      '<label for="med-ac-nombre-' + id + '">Nombre</label><input type="text" id="med-ac-nombre-' + id + '" autocomplete="off" value="' + esc(a.nombre) + '">' +
-      '<label for="med-ac-par-' + id + '">Parentesco</label><input type="text" id="med-ac-par-' + id + '" autocomplete="off" value="' + esc(a.parentesco) + '">' +
+      '<label for="med-ac-nombre-' + id + '">Nombre</label><input type="text" id="med-ac-nombre-' + id + '" autocomplete="off" autocapitalize="words" class="campo-nombre solo-letras" value="' + esc(a.nombre) + '">' +
+      '<label for="med-ac-par-' + id + '">Parentesco</label><input type="text" id="med-ac-par-' + id + '" autocomplete="off" class="solo-letras" value="' + esc(a.parentesco) + '">' +
       campoTelefonoHTML("med-ac-tel-" + id, "Teléfono del acompañante", "", a.telefono) + "</div>") +
     '<div id="med-desde-box-' + id + '" hidden><label for="med-desde-' + id + '" id="med-desde-label-' + id + '">3. ¿Desde qué día y hora lo suspendió?</label>' +
       '<input type="datetime-local" id="med-desde-' + id + '" data-med-flujo="' + id + '" value=""></div>' +
@@ -1910,7 +2013,7 @@ function porReagendarHTML(todos, momento) {
       (ing.motivo ? " · Motivo: " + esc(ing.motivo) + (ing.detalle ? ". " + esc(ing.detalle) : "") : "") + "</p>" +
       '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>" +
       (medSuspendidoOVencido(n.est) ? '<p class="aviso-motivo"><strong>Medicamento:</strong> ' + (n.est.plan.find(esMedicamento).hecho ? "lo marcó como suspendido" : "debía suspenderlo desde el " + esc(fechaCorta(n.est.plan.find(esMedicamento).fecha))) +
-        ". Al llamar, recuérdele que pregunte a su médico qué hacer con el medicamento mientras espera la nueva fecha.</p>" : "") +   // decisión 221
+        ".</p>" : "") +   // decisiones 221 y 243 (sin instrucción sobre el medicamento)
       // Decisión 214 (revisión de enfermería, falla 3): según el motivo, no se ofrece el cupo de inmediato
       (ing.motivo === "No quiere operarse" || ing.motivo === "Decidió no operarse" ? '<p class="aviso-motivo"><strong>No quiere operarse.</strong> Confírmelo con el paciente y, si se mantiene, cierre el caso con "No se realizará".</p>'
         : MOTIVOS_CON_AUTORIZACION.indexOf(ing.motivo) >= 0 && !ing.autorizado ? '<p class="aviso-motivo"><strong>' + esc(ing.motivo) + ".</strong> Esperando al médico: antes de darle otra fecha, el médico tratante debe autorizarla.</p>" +
@@ -2221,7 +2324,7 @@ function panelHora(dentro) {
 function panelDemo(est) {
   const cambio = datos.cambios.find(function (c) { return c.paciente_id === est.paciente.id; });
   return '<details class="demo"><summary>Modo demostración</summary>' +
-    (cambio && !est.cambio ? '<p><button type="button" id="simular-cambio">Simular cambio de fecha de la intervención</button></p>' : "") +
+    (cambio && !est.cambio ? '<p><button type="button" id="simular-cambio">Simular cambio de fecha ' + palabraPaciente(est).dela + '</button></p>' : "") +
     (est.cambio ? '<p><button type="button" class="secundario" id="deshacer-cambio">Volver a la fecha original</button></p>' : "") +
     '<p><button type="button" class="secundario" id="salir">Salir y escribir otro código</button></p>' +
     panelHora(true) +
@@ -2285,7 +2388,7 @@ function soloPaciente() {
 }
 
 /* ---------- 6. Navegar entre pantallas ---------- */
-const TITULOS = { "como-usar": "Cómo se usa esta guía", inicio: "Mi siguiente paso", plan: "Todo mi plan", simple: "Vista para acompañante", ayuda: "Pedir ayuda", enfermera: "Enfermería" };
+const TITULOS = { "como-usar": "Cómo se usa esta guía", inicio: "Mi siguiente paso", plan: "Todo mi plan", simple: "Compartir con mi acompañante", ayuda: "Pedir ayuda", enfermera: "Enfermería" };
 
 /* ---------- Login SIMULADO (decisión 107, elegido por Kathy) ----------
    Sin servidor no hay seguridad real: todo se descarga al navegador. Esto muestra cómo sería el ingreso.
@@ -2351,7 +2454,7 @@ function pantallaLoginEnfermeria(error) {
     '<label for="enf-usuario">Usuario</label><input type="text" id="enf-usuario" autocomplete="username" autocapitalize="none">' +
     '<label for="enf-clave">Clave</label><input type="password" id="enf-clave" autocomplete="current-password">' +
     '<p><button type="submit">Entrar</button></p></form>' +
-    '<p class="nota-suave"><strong>Para la demostración:</strong> usuario <strong>enfermera</strong> y clave <strong>demo2027</strong>. Es un ingreso simulado: sin servidor no hay seguridad real (ver README, sección Seguridad).</p>';
+    '<p class="nota-suave"><strong>Para la demostración:</strong> usuario <strong>enfermera</strong> y clave <strong>demo2027</strong>. Es un ingreso simulado: sin servidor no hay seguridad real (ver README, sección "Supuestos y límites").</p>';
 }
 function sesionEnfermeria() { return sesionGet("sesion-enfermeria") === "1"; }
 function pinValido(v) { return /^\d{4}$/.test(v); }
@@ -2415,6 +2518,7 @@ function mostrarPantalla() {
 
   document.body.classList.toggle("vista-enfermera", ruta === "enfermera");
   document.documentElement.classList.toggle("vista-enfermera", ruta === "enfermera");   // enfermería: diseño para computador
+  if (window.actualizarAltoContraste) window.actualizarAltoContraste();   // decisión 226: solo en enfermería
   if (ruta === "enfermera") {
     pintar(sesionEnfermeria() ? pantallaEnfermera() : pantallaLoginEnfermeria());
   } else if (!paciente && pacienteEnClave) {
@@ -2427,7 +2531,7 @@ function mostrarPantalla() {
     if (ruta === "plan") pintar(pantallaPlan(est));
     else if (ruta === "simple") pintar(pantallaSimple(est));
     else if (ruta === "ayuda") pintar(pantallaAyuda(est));
-    else if (ruta === "como-usar" || !recuperar("uso-visto-" + paciente.id, false)) pintar(pantallaComoUsar());
+    else if (ruta === "como-usar" || !recuperar("uso-visto-" + paciente.id, false)) pintar(pantallaComoUsar(est));
     else pintar(pantallaInicio(est));
   }
 
@@ -2490,7 +2594,7 @@ main.addEventListener("submit", function (e) {
         document.getElementById(faltan[0][0]).focus(); return;
       }
     }
-    if (campoNombre) guardar("nombre-" + id, campoNombre.value.trim());
+    if (campoNombre) guardar("nombre-" + id, nombreConMayusculas(campoNombre.value.trim()));
     const campoTel = document.getElementById("pac-telefono");
     const campoAc = document.getElementById("ac-telefono");
     const telPac = campoTel ? leerTelefono(campoTel) : "";
@@ -2499,12 +2603,12 @@ main.addEventListener("submit", function (e) {
     const malo = telPac === null ? campoTel : (telAc === null ? campoAc : null);
     if (malo) {
       malo.setAttribute("aria-invalid", "true");
-      document.getElementById("ac-estado").textContent = mensajeTelefono(malo) + " Revíselo, por favor.";
+      document.getElementById("ac-estado").textContent = mensajeTelefono(malo);
       malo.focus(); return;
     }
     if (campoTel) guardar("telefono-" + id, telPac);
     guardar("acompanante-" + id, {
-      nombre: document.getElementById("ac-nombre").value.trim(),
+      nombre: nombreConMayusculas(document.getElementById("ac-nombre").value.trim()),
       parentesco: document.getElementById("ac-parentesco").value.trim(),
       telefono: telAc
     });
@@ -2624,7 +2728,7 @@ main.addEventListener("submit", function (e) {
       const tel = leerTelefono(campoTel);
       if (tel === null) { estado.textContent = mensajeTelefono(campoTel); campoTel.setAttribute("aria-invalid", "true"); campoTel.focus(); return; }
       const antes = acompanante(r.est.paciente);
-      const nuevo = { nombre: document.getElementById("med-ac-nombre-" + id).value.trim(), parentesco: document.getElementById("med-ac-par-" + id).value.trim(), telefono: tel || antes.telefono || "" };
+      const nuevo = { nombre: nombreConMayusculas(document.getElementById("med-ac-nombre-" + id).value.trim()), parentesco: document.getElementById("med-ac-par-" + id).value.trim(), telefono: tel || antes.telefono || "" };
       if (nuevo.nombre !== antes.nombre || nuevo.parentesco !== antes.parentesco || nuevo.telefono !== (antes.telefono || "")) guardar("acompanante-" + id, nuevo);
     }
     const a = acompanante(r.est.paciente);
@@ -2633,7 +2737,7 @@ main.addEventListener("submit", function (e) {
     const conQuien = r.quien === "acompanante" ? "con su acompañante" + (a.nombre ? " " + a.nombre : "") : "con usted";
     if (r.cumple) {
       marcarPaso(id, r.med.id, true);
-      registrarPorEnfermeria(id, r.med.id, "lo confirmó por teléfono " + conQuien + ", desde el " + formatoDiaCompleto(r.desde) + " a las " + formatoHora(r.desde) + " horas. Se mantiene la fecha de su intervención.");
+      registrarPorEnfermeria(id, r.med.id, "lo confirmó por teléfono " + conQuien + ", desde el " + formatoDiaCompleto(r.desde) + " a las " + formatoHora(r.desde) + " horas. Se mantiene la fecha de " + palabraPaciente(r.est).su + ".");
       guardar("conf-med-" + id, conf);
       guardar("contacto-med-" + id, { estado: "si", hora: ahora().toISOString() });
       mostrar();
@@ -2705,7 +2809,7 @@ main.addEventListener("submit", function (e) {
       document.getElementById("acenf-estado-" + id).textContent = tel === null ? mensajeTelefono(document.getElementById("acenf-tel-" + id)) : "Escriba el teléfono del acompañante.";
       const c = document.getElementById("acenf-tel-" + id); c.setAttribute("aria-invalid", "true"); c.focus(); return;
     }
-    guardar("acompanante-" + id, { nombre: document.getElementById("acenf-nombre-" + id).value.trim(),
+    guardar("acompanante-" + id, { nombre: nombreConMayusculas(document.getElementById("acenf-nombre-" + id).value.trim()),
       parentesco: document.getElementById("acenf-par-" + id).value.trim(), telefono: tel });
     mostrar();
     const t = document.getElementById("ver-" + id); if (t) t.focus();
@@ -3031,7 +3135,7 @@ main.addEventListener("click", function (e) {
     cambio.marcadosAntes = antesCambio; cambio.pasosDesmarcados = antesCambio.length;
     guardar("cambio-" + codigo, cambio);
     mostrarYEnfocar();
-    decir("La fecha de la intervención cambió. Revise las instrucciones que cambiaron.");
+    decir("La fecha " + palabraActual().dela + " cambió. Revise las instrucciones que cambiaron.");
   }
   if (b.id === "deshacer-cambio") { restaurarMarcasDelCambio(codigo); almacen.removeItem("cambio-" + codigo); mostrarYEnfocar(); }
   if (b.id === "salir" || b.id === "cerrar-sesion-pac") { almacen.removeItem("paciente"); pacienteEnClave = null; location.hash = "#inicio"; mostrarYEnfocar(); decir("Sesión cerrada."); }
@@ -3066,20 +3170,6 @@ main.addEventListener("click", function (e) {
     mostrar();
     const t = document.getElementById("titulo-sig") || main.querySelector("h1");
     t.setAttribute("tabindex", "-1"); t.focus();
-  }
-  if (b.id === "compartir") {
-    // Decisión 153: comparte el texto del plan (con el enlace al final) con las apps del teléfono; si no se puede
-    // (por ejemplo en el computador), muestra el texto para copiarlo
-    const texto = b.dataset.texto;
-    const mostrarTexto = function () {
-      const caja = document.getElementById("sms-respaldo");
-      caja.hidden = false; document.getElementById("sms-texto").value = texto;
-      copiarTexto(texto).then(function (ok) {
-        document.getElementById("compartir-estado").textContent = ok ? "Su plan quedó copiado: péguelo en un mensaje para su acompañante." : "Copie este texto y péguelo en un mensaje para su acompañante.";
-      });
-    };
-    if (navigator.share) navigator.share({ title: "Plan para la intervención", text: texto }).catch(function (err) { if (err && err.name !== "AbortError") mostrarTexto(); });
-    else mostrarTexto();
   }
 });
 
@@ -3179,6 +3269,72 @@ function restaurarBorradores(r) {
     let d = el.closest("details"); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest("details"); } });
 }
 document.addEventListener("input", function (e) { const f = e.target.closest && e.target.closest("form"); if (f) f.dataset.sinGuardar = "1"; });
+// Decisión 225 (Kathy: "cuando el paciente complete sus nombres debe escribir cada palabra partiendo con mayúscula"):
+// mientras se escribe un nombre, la primera letra de cada palabra queda en mayúscula, sin mensaje de error y sin mover el cursor
+document.addEventListener("input", function (e) {
+  const c = e.target;
+  if (!c.classList || !c.classList.contains("campo-nombre")) return;
+  const v = c.value, n = nombreConMayusculas(v);
+  if (n === v || n.length !== v.length) return;
+  const a = c.selectionStart, b = c.selectionEnd;
+  c.value = n;
+  try { c.setSelectionRange(a, b); } catch (err) {}
+});
+// Decisión 229 (Kathy: "en esos ítems acepte solo letras"): en los nombres y el parentesco solo entran letras (con tildes,
+// ñ y ü), espacios, guion, apóstrofo y punto (Ana-María, O'Higgins, Sra.). Un número o un signo no se escribe y un aviso
+// dice por qué, también al lector de pantalla. Lo que ya estaba escrito (por ejemplo "Rosa (acompañante ficticia)",
+// de los datos de ejemplo) no se toca: se revisa solo lo que se escribe o se pega.
+const NO_LETRA = /[^\p{L}\p{M} \-'’.]/gu;
+function avisoSoloLetras(campo, mostrar, frase) {
+  let p = document.getElementById(campo.id + "-letras");
+  if (!p) {
+    if (!mostrar) return;
+    p = document.createElement("p"); p.id = campo.id + "-letras"; p.className = "aviso-letras"; p.setAttribute("role", "status");
+    (campo.closest(".tel-grupo") || campo).insertAdjacentElement("afterend", p);
+  }
+  const texto = mostrar ? (frase || "Aquí solo se escriben letras.") : "";
+  if (p.textContent !== texto) setTimeout(function () { p.textContent = texto; }, 50);   // después de crearlo, para que el lector lo anuncie
+}
+document.addEventListener("beforeinput", function (e) {
+  const c = e.target;
+  if (!c.classList || !c.classList.contains("solo-letras") || !e.inputType || e.inputType.indexOf("insert") !== 0) return;
+  const nuevo = e.data != null ? e.data : (e.dataTransfer ? e.dataTransfer.getData("text/plain") : "");
+  if (!nuevo || !NO_LETRA.test(nuevo)) { NO_LETRA.lastIndex = 0; if (nuevo) avisoSoloLetras(c, false); return; }
+  NO_LETRA.lastIndex = 0;
+  if (e.inputType === "insertCompositionText") return;   // teclados con sugerencias: lo revisa el evento "input"
+  e.preventDefault();
+  const limpio = nuevo.replace(NO_LETRA, "").replace(/\s+/g, " ");
+  if (limpio) { c.setRangeText(limpio, c.selectionStart, c.selectionEnd, "end"); c.dispatchEvent(new Event("input", { bubbles: true })); }
+  avisoSoloLetras(c, true);
+});
+// Decisión 241 (Kathy: "que acepte solo números"): en los teléfonos solo entran números. Si se pega un número con
+// espacios, guiones o +56, queda limpio (los 9 números) en vez de rechazarse. Un signo escrito a mano muestra un aviso.
+document.addEventListener("input", function (e) {
+  const c = e.target;
+  if (!c.classList || !c.classList.contains("solo-numeros")) return;
+  const v = c.value;
+  let d = v.replace(/\D/g, "");
+  if (d.length >= 11 && d.indexOf("56") === 0) d = d.slice(2);
+  else if (d.length === 10 && d.charAt(0) === "0") d = d.slice(1);
+  if (/^[\d ]*$/.test(v) && d.length <= 9) { avisoSoloLetras(c, false); return; }   // números (y espacios) bien escritos
+  const pegado = e.inputType === "insertFromPaste" || v.length - (c.dataset.antes || "").length > 1;
+  c.value = d.slice(0, 9);
+  try { c.setSelectionRange(c.value.length, c.value.length); } catch (err) {}
+  if (!pegado) avisoSoloLetras(c, true, "Aquí solo se escriben números.");
+});
+document.addEventListener("focusin", function (e) { const c = e.target; if (c.classList && c.classList.contains("solo-numeros")) c.dataset.antes = c.value; });
+document.addEventListener("keyup", function (e) { const c = e.target; if (c.classList && c.classList.contains("solo-numeros")) c.dataset.antes = c.value; });
+// Respaldo para teclados que no avisan antes de escribir: se quitan los números y signos que entraron (no los paréntesis de lo ya guardado)
+document.addEventListener("input", function (e) {
+  const c = e.target;
+  if (!c.classList || !c.classList.contains("solo-letras")) return;
+  const v = c.value, n = v.replace(/[^\p{L}\p{M} \-'’.()]/gu, "");
+  if (n === v) return;
+  const a = Math.max(0, c.selectionStart - (v.length - n.length));
+  c.value = n;
+  try { c.setSelectionRange(a, a); } catch (err) {}
+  avisoSoloLetras(c, true);
+});
 document.addEventListener("change", function (e) { const f = e.target.closest && e.target.closest("form"); if (f && e.target.id !== "buscar-codigo") f.dataset.sinGuardar = "1"; });
 function hayFormularioSinGuardar() {
   return !!(document.querySelector("form[data-sin-guardar]") || document.getElementById("dialogo-tel"));
@@ -3218,40 +3374,6 @@ function textoParaEscuchar() {
   const tit = document.getElementById("titulo-sig");
   return [(tit ? tit.textContent : "Su siguiente paso") + "."].concat(partes, texto ? texto.textContent : "", aviso ? aviso.textContent : "").map(function (t) { return t.trim().replace(/[.:]+$/, ""); }).filter(Boolean).join(". ") + ".";
 }
-// Decisión 125 (Kathy: "cuando coloco que se lo mando al acompañante el plan no sale"): en un computador no hay app
-// de mensajes, y dentro de una vista de prueba el navegador puede bloquear el enlace "sms:". Al tocar el botón,
-// el texto también se copia; si la página sigue a la vista (no se abrió Mensajes), se muestra el texto para pegarlo
-// en WhatsApp, correo o Mensajes. En el celular, cuando se abre Mensajes, este respaldo no aparece.
-function copiarTexto(texto) {
-  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(texto).then(function () { return true; }, function () { return false; });
-  return Promise.resolve(false);
-}
-main.addEventListener("click", function (e) {
-  const a = e.target.closest && e.target.closest("#enviar-sms");
-  const copiar = e.target.closest && e.target.closest("#copiar-plan");
-  if (copiar) {
-    const area = document.getElementById("sms-texto");
-    const estado = document.querySelector("#sms-respaldo .sms-estado");
-    copiarTexto(area.value).then(function (ok) {
-      if (!ok) { area.focus(); area.select(); try { ok = document.execCommand("copy"); } catch (err) {} }
-      estado.textContent = ok ? "Texto copiado. Péguelo en WhatsApp, correo o Mensajes." : "Seleccioné el texto: cópielo con Ctrl+C (o mantenga el dedo encima y elija Copiar).";
-    });
-    return;
-  }
-  if (!a) return;
-  const texto = decodeURIComponent(a.getAttribute("href").split("?body=")[1] || "");
-  const copiado = copiarTexto(texto);
-  setTimeout(function () {
-    const caja = document.getElementById("sms-respaldo");
-    if (document.hidden || !caja) return;   // se abrió la app de mensajes
-    copiado.then(function (ok) {
-      caja.hidden = false;
-      document.getElementById("sms-texto").value = texto;
-      caja.querySelector(".sms-estado").textContent = (ok ? "Si no se abrió la app de mensajes (pasa en el computador), su plan ya quedó copiado: péguelo en WhatsApp, correo o Mensajes." :
-        "Si no se abrió la app de mensajes (pasa en el computador), copie este texto y péguelo en WhatsApp, correo o Mensajes.");
-    });
-  }, 1500);
-});
 
 main.addEventListener("click", function (e) {
   const b = e.target.closest && e.target.closest("#escuchar");
@@ -3274,7 +3396,10 @@ main.addEventListener("click", function (e) {
 });
 
 // Decisión 105 (Kathy): opción de "Alto contraste", con los colores institucionales de UC CHRISTUS (morado del logo).
-// Se guarda en este navegador. El botón va al pie de todas las pantallas (paciente y enfermería).
+// Se guarda en este navegador. El botón va al pie de las pantallas de enfermería.
+// Decisión 226 (Kathy, después de la prueba: "elimina el botón alto contraste, genera distracción"): la guía del paciente y
+// del acompañante ya no lo muestra y siempre usa los colores normales (que cumplen WCAG AA), aunque alguien lo hubiera
+// activado antes en este navegador. En enfermería sigue igual.
 (function () {
   const pie = document.querySelector(".pie");
   if (!pie) return;
@@ -3287,14 +3412,19 @@ main.addEventListener("click", function (e) {
     boton.setAttribute("aria-pressed", activo ? "true" : "false");
     boton.textContent = "Alto contraste: " + (activo ? "activado" : "desactivado");
   }
-  aplicar(recuperar("alto-contraste", false) === true);
+  const p = document.createElement("p");
+  window.actualizarAltoContraste = function () {
+    const enf = document.body.classList.contains("vista-enfermera");
+    p.hidden = !enf;
+    aplicar(enf && recuperar("alto-contraste", false) === true);
+  };
+  window.actualizarAltoContraste();
   boton.addEventListener("click", function () {
     const activo = boton.getAttribute("aria-pressed") !== "true";
     guardar("alto-contraste", activo);
     aplicar(activo);
     decir(activo ? "Alto contraste activado." : "Alto contraste desactivado.");
   });
-  const p = document.createElement("p");
   p.appendChild(boton);
   pie.insertBefore(p, pie.firstChild);
 })();
@@ -3319,7 +3449,7 @@ main.addEventListener("click", function (e) {
 })();
 
 
-// Decisión 107: envío de clave del paciente, cambio de clave e ingreso de enfermería (simulados, ver README "Seguridad")
+// Decisión 107: envío de clave del paciente, cambio de clave e ingreso de enfermería (simulados, ver README-completo.md, sección 13 "Límites de esta versión y seguridad")
 async function enviarClave(form) {
   const id = form.dataset.id;
   const pin = document.getElementById("pin").value.trim();
