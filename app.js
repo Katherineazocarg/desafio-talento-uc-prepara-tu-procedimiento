@@ -467,9 +467,9 @@ function mostrarAplauso() {
 function pantallaCodigo(error) {
   document.getElementById("menu").hidden = true;
   return '<h1 tabindex="-1">Le damos la bienvenida</h1>' +
-    '<p class="acompana">Esta es una guía simple que le indica, paso a paso, qué hacer para prepararse antes de su procedimiento. ' +
-    "Le diremos el día y la hora de cada paso, y podrá marcar lo que ya hizo.</p>" +
-    '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong> Si tiene dudas, puede pedir ayuda a enfermería desde esta misma guía, con el botón "Pedir ayuda".</p>' +
+    // Decisión 185 (Kathy: "colocaría las tres frases"): la bienvenida explica cómo se usa la guía con sus tres frases
+    '<ul class="como-usar-lista">' + FRASES_COMO_USAR + "</ul>" +
+    '<p class="acompana"><strong>En este proceso, usted cuenta con nuestro apoyo.</strong></p>' +
     "<p>Para empezar, escriba su número de Historia Clínica. Está en el papel que le entregaron en la consulta.</p>" +
     '<form id="form-codigo" novalidate>' +
     '<label for="codigo">Número de Historia Clínica</label>' +
@@ -499,14 +499,27 @@ setInterval(function () {
 
 // 5b. Siguiente paso (R2) con recordatorio
 // Aviso de cambio de fecha u hora (decisiones 127 y 159), compacto para que el siguiente paso (R2) siga en la primera pantalla
-function avisoCambioHTML(est) {
+function avisoCambioHTML(est, enPlan) {
   const cambiados = est.plan.filter(function (p) { return p.cambio; }).length;
   if (!cambiados || esReprogramada(est)) return "";
   const mismoDia = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
+  // Decisión 184: en Inicio el aviso es corto, porque justo debajo va "Su intervención es…" con la fecha y hora nuevas
+  if (enPlan === "corto") return '<div class="alerta aviso-corto" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ".</strong> Antes era " +
+    (mismoDia ? "a las " + formatoHora(est.fechaOriginal) + " horas" : esc(textoCirugia(est.fechaOriginal).toLowerCase())) + '. <a href="#plan">Ver qué cambió</a></p></div>';
   return '<div class="alerta" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ". Ahora es " +
     esc(textoCirugia(est.fechaCirugia).toLowerCase()) + ".</strong></p>" +
     "<p>Antes era " + (mismoDia ? "a las " + formatoHora(est.fechaOriginal) + " horas" : esc(textoCirugia(est.fechaOriginal).toLowerCase())) +
-    '. <a href="#plan">Ver qué cambió</a></p></div>';
+    (enPlan ? ". Cada paso que cambió muestra tachada la hora de antes.</p></div>" : '. <a href="#plan">Ver qué cambió</a></p></div>');
+}
+// Decisión 185 (Kathy: "quizás el comienzo debería ser más explicativo para un adulto mayor" y "colocaría las tres frases"):
+// tres frases de cómo se usa la guía. Se ven abiertas en la bienvenida (pantalla del número); en Inicio quedan plegadas en una
+// línea, porque abiertas dejaban la fecha del paso fuera de la primera pantalla del celular (R2). En "Antes de empezar" no van,
+// porque empujaban el formulario fuera de la primera pantalla (decisión 160)
+const FRASES_COMO_USAR = "<li>Aquí verá, uno por uno, los pasos para prepararse para su intervención.</li>" +
+  "<li>Cuando haga un paso, toque «Ya lo hice» y le mostraremos el siguiente.</li>" +
+  "<li>Si tiene dudas, toque «Pedir ayuda».</li>";
+function comoUsarHTML() {
+  return '<details class="como como-usar"><summary>¿Cómo se usa esta guía?</summary><ul>' + FRASES_COMO_USAR + "</ul></details>";
 }
 function pantallaInicio(est) {
   const sig = siguientePaso(est.plan);
@@ -519,7 +532,7 @@ function pantallaInicio(est) {
     '<p class="fecha-hoy">' + esc(textoHoy()) + "</p>";
   // Decisión 159 (Kathy: "el cambio de la hora debería tirarlo arriba de una"): el aviso de cambio va arriba, apenas entra,
   // antes que todo lo demás (antes quedaba unas dos pantallas más abajo en el celular). Decisión 127: si es el mismo día dice "de hora".
-  html += avisoCambioHTML(est);
+  html += avisoCambioHTML(est, "corto");
   if (esReprogramada(est)) {
     const med = est.plan.find(esMedicamento);
     const conf = confirmacionReprog(est.cambio);
@@ -535,10 +548,14 @@ function pantallaInicio(est) {
       '<p>Revisamos todos sus pasos con la nueva fecha. <a href="#plan">Ver qué cambió</a></p></div>';
   }
   html += avisoEnfermeriaHTML(est);
-  // Datos de la intervención: van después del siguiente paso para que el paso se vea sin bajar (R2)
-  const datosIntervencion = (tipoId ? '<p class="ayuda">' + esc(tipoId) + ": " + esc(est.paciente.id) + "</p>" : "") +
+  // Decisión 184 (Kathy: "esto debe ir arriba antes que el primer paso"): qué intervención es y cuándo va arriba, antes del paso.
+  // Usa siempre la fecha vigente (est.fechaCirugia, ya con el cambio de hora si lo hay). El N.º de Historia Clínica y
+  // con el N.º de Historia Clínica arriba (Kathy: "debería ir arriba"). "¿Dónde es mi intervención?" sigue abajo, para que la fecha del paso se vea sin bajar (R2)
+  const cambioHora = est.plan.some(function (p) { return p.cambio; }) && !esReprogramada(est);
+  const cirugiaTop = (tipoId ? '<p class="ayuda hc-top">' + esc(tipoId) + ": " + esc(est.paciente.id) + "</p>" : "") +
     '<p class="cirugia-top">Su intervención es: <strong>' + esc(est.procedimiento.nombre) + "</strong><br>" +
-    esc(textoCirugia(est.fechaCirugia)) + "</p>" +
+    (cambioHora ? "<strong>" + esc(textoCirugia(est.fechaCirugia)) + "</strong>" : esc(textoCirugia(est.fechaCirugia))) + "</p>";
+  const datosIntervencion =
     // Decisión 81: se abre ahí mismo y muestra la dirección (antes era un botón que bajaba a otra tarjeta y en la primera visita no hacía nada)
     '<details class="donde"><summary>¿Dónde es mi intervención?</summary><div class="donde-detalle">' + lugarHTML() + "</div></details>";
   // Primer paso: pedir los datos del acompañante si todavía no hay teléfono
@@ -546,9 +563,12 @@ function pantallaInicio(est) {
     // Decisión 160 (Kathy, revisión como adulto mayor): el formulario va primero; los datos de la intervención quedan
     // plegados debajo (antes el formulario empezaba como a pantalla y media hacia abajo)
     return html + formAcompanante(est, true) +
-      '<details class="como datos-primera"><summary>Ver los datos de su intervención</summary>' + datosIntervencion +
+      '<details class="como datos-primera"><summary>Ver los datos de su intervención</summary>' + cirugiaTop + datosIntervencion +
       "<p>Revise que sean correctos. Si algo está mal, pida ayuda.</p>" + misDatosHTML(est) + "</details>";
   }
+
+  html += comoUsarHTML();
+  html += cirugiaTop;
 
   // El día de la intervención: el paciente avisa que llegó a admisión (simulado: no hay sistema real de admisión)
   const llego = recuperar("llegada-" + est.paciente.id, null);
@@ -579,7 +599,8 @@ function pantallaInicio(est) {
     }
     html += '<section class="tarjeta principal" aria-labelledby="titulo-sig">' +
       // "Muy importante" va al lado del título para ahorrar una línea (Kathy: "compactar")
-      '<div class="sig-cabeza"><h2 id="titulo-sig">Su siguiente paso</h2>' +
+      // Decisión 182 (Kathy): si es el primer paso de la preparación, el título lo dice ("Su primer paso"), sin agregar una línea (R2)
+      '<div class="sig-cabeza"><h2 id="titulo-sig">' + (est.plan[0] && sig.id === est.plan[0].id ? "Su primer paso" : "Su siguiente paso") + "</h2>" +
       (sig.critico ? '<span class="etiqueta critico">Muy importante</span>' : "") + "</div>" +
       '<p class="cuando">' + esc(sig.cuando) + "</p>" +
       recordatorio +
@@ -628,7 +649,8 @@ function pantallaInicio(est) {
 // 5c. Plan completo, agrupado por día, para marcar
 function pantallaPlan(est) {
   const porEnf = recuperar("por-enf-" + est.paciente.id, {});
-  let html = '<h1 tabindex="-1">Todo mi plan</h1>' +
+  // Decisión 182 (Kathy: "esto debe ir al principio, que la cirugía cambió"): el aviso de cambio también va arriba en "Pasos"
+  let html = '<h1 tabindex="-1">Todo mi plan</h1>' + avisoCambioHTML(est, true) +
     '<p class="cirugia"><strong>Su intervención:</strong> ' + esc(est.procedimiento.nombre) + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + "</p>" +
     "<p>Marque cada paso cuando lo haya hecho.</p>";
   let diaActual = "";
@@ -2532,7 +2554,8 @@ function textoParaEscuchar() {
     const el = tarjeta.querySelector(sel); return el ? el.textContent : ""; });
   const texto = tarjeta.querySelector(".texto-paso");
   const aviso = tarjeta.querySelector(".aviso-critico");
-  return ["Su siguiente paso."].concat(partes, texto ? texto.textContent : "", aviso ? aviso.textContent : "").map(function (t) { return t.trim().replace(/[.:]+$/, ""); }).filter(Boolean).join(". ") + ".";
+  const tit = document.getElementById("titulo-sig");
+  return [(tit ? tit.textContent : "Su siguiente paso") + "."].concat(partes, texto ? texto.textContent : "", aviso ? aviso.textContent : "").map(function (t) { return t.trim().replace(/[.:]+$/, ""); }).filter(Boolean).join(". ") + ".";
 }
 // Decisión 125 (Kathy: "cuando coloco que se lo mando al acompañante el plan no sale"): en un computador no hay app
 // de mensajes, y dentro de una vista de prueba el navegador puede bloquear el enlace "sms:". Al tocar el botón,

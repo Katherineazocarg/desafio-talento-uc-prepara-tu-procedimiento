@@ -133,6 +133,16 @@ legend { font-weight: 700; padding: 0 .25rem; }
 .por-que { border-left: 4px solid var(--principal); padding-left: .6rem; }
 .opcion > span { min-width: 0; }
 .cirugia-top { font-size: 1.15rem; margin: -.5rem 0 1rem; }
+/* Decisión 184: aviso de cambio corto en Inicio y N.º de Historia Clínica pegado a la intervención */
+.alerta.aviso-corto { padding: .5rem .6rem; margin: .5rem 0 .75rem; }
+.alerta.aviso-corto p { margin: 0; }
+.hc-top { margin: 0 0 .6rem; }
+/* Decisión 185: "¿Cómo se usa esta guía?" ocupa una sola línea cuando está plegado */
+details.como-usar { margin: -.6rem 0 .25rem; }
+details.como-usar > summary { padding: .35rem 0; }
+details.como-usar ul { margin: .25rem 0 .75rem; padding-left: 1.25rem; }
+details.como-usar li, .como-usar-lista li { margin: .25rem 0; }
+.como-usar-lista { margin: .25rem 0 .75rem; padding-left: 1.25rem; }
 button, .boton { max-width: 100%; white-space: normal; }
 h3 { font-size: 1.15rem; margin: 1rem 0 .5rem; }
 .datos { margin: .5rem 0; }
