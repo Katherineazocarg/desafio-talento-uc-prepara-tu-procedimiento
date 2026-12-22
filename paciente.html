@@ -18,7 +18,7 @@
       <ul>
         <li><a href="#inicio"><span aria-hidden="true">🏠</span> Inicio</a></li>
         <li><a href="#plan">Pasos</a></li>
-        <li><a href="#simple">Acompañante</a></li>
+        <li><a href="#simple">Acompa&shy;ñante</a></li>
         <li><a href="#ayuda">Pedir ayuda</a></li>
       </ul>
     </nav>
@@ -45,7 +45,7 @@
         if (q.get("caso") === "cambio") {
           if (!sessionStorage.getItem("caso-cambio-listo")) {
             sessionStorage.setItem("caso-cambio-listo", "1");
-            sessionStorage.setItem("ahora-demo", JSON.stringify("2027-01-12T09:00"));   // misma hora que el caso de demo.html
+            sessionStorage.setItem("ahora-demo", JSON.stringify("2027-01-10T09:00"));   // Decisión 166: domingo 10, así nada sale atrasado al entrar
             sessionStorage.setItem("cambio-PAC-062", JSON.stringify({ paciente_id: "PAC-062", nuevo_inicio: "2027-01-14T09:30", motivo: "Retraso en el pabellón" }));
           }
           // Decisión 157 (Kathy): parte en la pantalla del número, como la primera vez real; el probador escribe 062.

@@ -106,6 +106,7 @@ const FORMA_DATOS = [
   ["motivo-medico-", function (x) { return camposOk(x, { texto: ES_TEXTO, medico: ES_TEXTO, hora: ES_FECHA }) && ES_TEXTO(x.texto); }],   // decisión 137
   ["atraso-", function (x) { return camposOk(x, { hora: ES_FECHA, min: function (n) { return typeof n === "number" && n >= 0 && n <= 1440; } }); }],
   ["cambio-", function (x) { return camposOk(x, { nuevo_inicio: ES_FECHA, motivo: ES_TEXTO, por: ES_TEXTO, desde: ES_TEXTO, confirmacion: ES_TEXTO, paciente_id: ES_TEXTO }) && ES_FECHA(x.nuevo_inicio); }],
+  ["conf-ayuno-", function (x) { return camposOk(x, { quien: ES_TEXTO, nombre: ES_TEXTO, parentesco: ES_TEXTO, esta: ES_TEXTO, desde: ES_TEXTO, hora: ES_FECHA }); }],   // decisión 175
   ["conf-med-", function (x) { return camposOk(x, { quien: ES_TEXTO, nombre: ES_TEXTO, parentesco: ES_TEXTO, desde: ES_TEXTO, hora: ES_FECHA }); }],
   ["contacto-", function (x) { return camposOk(x, { estado: ES_TEXTO, hora: ES_FECHA }); }],
   ["ingreso-", function (x) { return camposOk(x, { estado: ES_TEXTO, motivo: ES_TEXTO, hora: ES_FECHA }); }],
@@ -173,7 +174,7 @@ function pacientePorId(id) {
 
 function estadoPaciente(paciente) {
   const procedimiento = datos.procedimientos.find(function (p) { return p.procedimiento_id === paciente.procedimiento_id; });
-  const marcados = recuperar("marcados-" + paciente.id, paciente.pasos_marcados || []);
+  const marcados = recuperar("marcados-" + paciente.id, marcadosIniciales(paciente));
   const fechaOriginal = fechaDesdeISO(paciente.inicio);
   const cambio = recuperar("cambio-" + paciente.id, null);
   const fechaCirugia = cambio ? fechaDesdeISO(cambio.nuevo_inicio) : fechaOriginal;
@@ -195,7 +196,7 @@ function registrarPorEnfermeria(idPaciente, idPaso, detalle) {
 function marcarPaso(idPaciente, idPaso, hecho) {
   const paciente = pacientePorId(idPaciente);
   if (!hecho) { const m = recuperar("por-enf-" + idPaciente, null); if (m && m[idPaso]) { delete m[idPaso]; guardar("por-enf-" + idPaciente, m); } }
-  let marcados = recuperar("marcados-" + idPaciente, paciente.pasos_marcados || []);
+  let marcados = recuperar("marcados-" + idPaciente, marcadosIniciales(paciente));
   marcados = marcados.filter(function (id) { return id !== idPaso; });
   if (hecho) marcados.push(idPaso);
   guardar("marcados-" + idPaciente, marcados);
@@ -287,11 +288,17 @@ function textoPlanSMS(est) {
     "Hola" + (ac.nombre ? " " + ac.nombre : "") + ". " + (nombre ? "Soy " + nombre + ". " : "") +
     "Este es mi plan para la intervención: " + est.procedimiento.nombre + ", " + textoCirugia(est.fechaCirugia).toLowerCase() + ".\n" +
     "Lugar: " + datos.establecimiento.nombre + ", " + d.calle + ", " + d.comuna + ".\n";
-  if (pendientes.length) {
-    t += "Pasos que me faltan:\n" + pendientes.map(function (p) { return "- " + p.cuando + ": " + p.titulo; }).join("\n");
-  } else {
-    t += "Ya hice todos los pasos.";
+  // Decisión 159: si cambió la fecha u hora, el mensaje lo dice al comienzo, con el antes y el ahora
+  if (est.fechaOriginal && est.fechaOriginal.getTime() !== est.fechaCirugia.getTime()) {
+    const mismoDiaMsg = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
+    t = t.replace("Hola", "⚠️ CAMBIÓ LA " + (mismoDiaMsg ? "HORA" : "FECHA") + " DE MI INTERVENCIÓN. Ahora es " + textoCirugia(est.fechaCirugia).toLowerCase() +
+      ". Antes era " + textoCirugia(est.fechaOriginal).toLowerCase() + ".\nHola");
   }
+  // Decisión 158 (Kathy: "debería mandar la preparación completa y lo que está realizado y lo que no"): el mensaje lleva el plan completo,
+  // en orden, marcando qué está realizado y qué está pendiente, para que el acompañante vea toda la preparación.
+  t += "Mi preparación completa (" + (est.plan.length - pendientes.length) + " de " + est.plan.length + " pasos realizados):\n" +
+    est.plan.map(function (p) { return (p.hecho ? "✔ Realizado: " : "○ Pendiente: ") + p.cuando + ": " + p.titulo; }).join("\n");
+  if (!pendientes.length) t += "\nYa hice todos los pasos.";
   // El enlace al plan solo sirve si la app está publicada en internet (no al abrirla con doble clic)
   if (/^https?:$/.test(location.protocol)) {
     t += "\nVer el plan completo: " + enlacePlan(est);
@@ -481,7 +488,9 @@ function pantallaCodigo(error) {
 // (en modo demostración, la hora simulada). Se actualiza cada 30 segundos sin avisar al lector de pantalla.
 function textoHoy() {
   const a = ahora();
-  return "Hoy es " + formatoDiaCompleto(a) + " y son las " + formatoHora(a) + " horas.";
+  // Decisión 166 (Kathy: "déjalo descrito en la simulación"): si la fecha y la hora son simuladas, se dice en la misma línea
+  const simulada = recuperar("ahora-demo", null) ? " (fecha y hora simuladas para " + (window.MODO_PRUEBA ? "esta prueba" : "la demostración") + ")" : "";
+  return "Hoy es " + formatoDiaCompleto(a) + " y son las " + formatoHora(a) + " horas" + simulada + ".";
 }
 setInterval(function () {
   const e = document.querySelector(".fecha-hoy");
@@ -489,6 +498,16 @@ setInterval(function () {
 }, 30000);
 
 // 5b. Siguiente paso (R2) con recordatorio
+// Aviso de cambio de fecha u hora (decisiones 127 y 159), compacto para que el siguiente paso (R2) siga en la primera pantalla
+function avisoCambioHTML(est) {
+  const cambiados = est.plan.filter(function (p) { return p.cambio; }).length;
+  if (!cambiados || esReprogramada(est)) return "";
+  const mismoDia = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
+  return '<div class="alerta" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ". Ahora es " +
+    esc(textoCirugia(est.fechaCirugia).toLowerCase()) + ".</strong></p>" +
+    "<p>Antes era " + (mismoDia ? "a las " + formatoHora(est.fechaOriginal) + " horas" : esc(textoCirugia(est.fechaOriginal).toLowerCase())) +
+    '. <a href="#plan">Ver qué cambió</a></p></div>';
+}
 function pantallaInicio(est) {
   const sig = siguientePaso(est.plan);
   const av = avance(est.plan);
@@ -498,6 +517,9 @@ function pantallaInicio(est) {
   let html = '<h1 tabindex="-1">Hola' + (nombre ? ", " + esc(nombre) : "") + "</h1>" +
     // Decisión 118 (Kathy): mostrar la fecha de hoy, para ubicarse respecto de los pasos (en modo demostración es la fecha simulada)
     '<p class="fecha-hoy">' + esc(textoHoy()) + "</p>";
+  // Decisión 159 (Kathy: "el cambio de la hora debería tirarlo arriba de una"): el aviso de cambio va arriba, apenas entra,
+  // antes que todo lo demás (antes quedaba unas dos pantallas más abajo en el celular). Decisión 127: si es el mismo día dice "de hora".
+  html += avisoCambioHTML(est);
   if (esReprogramada(est)) {
     const med = est.plan.find(esMedicamento);
     const conf = confirmacionReprog(est.cambio);
@@ -521,9 +543,11 @@ function pantallaInicio(est) {
     '<details class="donde"><summary>¿Dónde es mi intervención?</summary><div class="donde-detalle">' + lugarHTML() + "</div></details>";
   // Primer paso: pedir los datos del acompañante si todavía no hay teléfono
   if (!acompanante(est.paciente).telefono && !recuperar("ac-despues-" + est.paciente.id, false)) {
-    return html + datosIntervencion + '<section class="tarjeta" aria-labelledby="titulo-datos"><h2 id="titulo-datos">Sus datos</h2>' +
-      "<p>Revise que sean correctos. Si algo está mal, pida ayuda.</p>" + misDatosHTML(est) + "</section>" +
-      formAcompanante(est, true);
+    // Decisión 160 (Kathy, revisión como adulto mayor): el formulario va primero; los datos de la intervención quedan
+    // plegados debajo (antes el formulario empezaba como a pantalla y media hacia abajo)
+    return html + formAcompanante(est, true) +
+      '<details class="como datos-primera"><summary>Ver los datos de su intervención</summary>' + datosIntervencion +
+      "<p>Revise que sean correctos. Si algo está mal, pida ayuda.</p>" + misDatosHTML(est) + "</details>";
   }
 
   // El día de la intervención: el paciente avisa que llegó a admisión (simulado: no hay sistema real de admisión)
@@ -578,14 +602,6 @@ function pantallaInicio(est) {
   html += '<label for="avance">Avance: ' + av.hechos + " de " + av.total + " pasos listos</label>" +
     '<progress id="avance" max="' + av.total + '" value="' + av.hechos + '">' + av.hechos + " de " + av.total + "</progress>";
   html += datosIntervencion;
-  if (cambiados && !esReprogramada(est)) {
-    // Decisión 127: si es el mismo día, dice "de hora" (por ejemplo PAC-062: 07:00 → 09:30)
-    const mismoDia = est.fechaOriginal.toDateString() === est.fechaCirugia.toDateString();
-    html += '<div class="alerta" role="alert"><p><strong>Su intervención cambió de ' + (mismoDia ? "hora" : "fecha") + ".</strong> " +
-      "Antes era " + esc(textoCirugia(est.fechaOriginal).toLowerCase()) + ". " +
-      cambiados + (cambiados === 1 ? " instrucción cambió." : " instrucciones cambiaron.") +
-      '</p><p><a href="#plan">Ver qué cambió</a></p></div>';
-  }
 
   // Pasos muy importantes sin marcar a menos de 24 h: se avisa al paciente y aparece en la lista de enfermería (R7)
   const criticos = necesitaAyuda(est.fechaCirugia, est.plan, ahora()).filter(function (f) { return !esLlegada(f); });
@@ -597,17 +613,15 @@ function pantallaInicio(est) {
       '<p><a class="boton ancho" href="#ayuda">Pedir ayuda</a></p></div>';
   }
 
-  html += '<div class="tarjeta" id="mi-cirugia" tabindex="-1"><p class="cirugia"><strong>Su intervención:</strong> ' +
-    textoCirugia(est.fechaCirugia) + "</p>" + procedimientoHTML(est) + lugarHTML() + "</div>";
-
-  html += enviarPlanHTML(est) +
-    '<div class="botones"><a class="boton secundario" href="#plan">Ver todo mi plan</a>' +
-    '<a class="boton secundario" href="#simple">Compartir con mi acompañante</a></div>';
+  // Decisión 163 (revisión como adulto mayor): sin la tarjeta que repetía la intervención (ya está arriba y en
+  // "¿Dónde es mi intervención?") ni los botones "Ver todo mi plan" (= pestaña Pasos) y "Compartir con mi acompañante" (= WhatsApp)
+  html += enviarPlanHTML(est);
 
   // Decisión 118 (Kathy): "Ver mis datos" va al final, porque se usa poco y no debe quitar espacio a los pasos
   html += '<details class="como"><summary>Ver mis datos</summary>' + misDatosHTML(est) + cambiarClaveHTML(est.paciente.id) + "</details>";
 
-  html += panelDemo(est);
+  // Decisión 164: en el enlace de prueba (paciente.html) no aparece "Modo demostración": confundía a quien prueba
+  if (!window.MODO_PRUEBA) html += panelDemo(est);
   return html;
 }
 
@@ -631,12 +645,12 @@ function pantallaPlan(est) {
       '<label class="marcar"><input type="checkbox" data-paso="' + esc(p.id) + '"' + (p.hecho ? " checked" : "") + ">" +
       "<span><span class=\"titulo\">" + iconoHTML(p) + esc(p.titulo) + "</span>" +
       '<span class="cuando-lista">' + esc(p.cuando) + "</span></span></label>" +
-      "<p>" + esc(p.texto_simple || "") + "</p>" + madrugadaHTML(p) + porQueHTML(p) + notaHTML(p, est.paciente.id) + detalleHTML(p, est.paciente.id) +
+      "<p>" + esc(p.texto_simple || "") + "</p>" + madrugadaHTML(p) + porQueCortoHTML(p) + notaHTML(p, est.paciente.id) + detalleHTML(p, est.paciente.id) +
       // Decisión 102 (Kathy): sin etiqueta de tipo ("Hacer / No hacer / Llevar"); parecía botón y repetía lo que dice la hora
       (p.critico || p.hecho ? "<p>" + (p.critico ? '<span class="etiqueta critico">Muy importante</span> ' : "") +
         (p.hecho ? '<span class="estado-hecho">✔ Hecho</span>' : "") + "</p>" : "") +
       (p.hecho && porEnf[p.id] ? '<p class="por-enfermeria">✔ Lo marcó enfermería: ' + esc(porEnf[p.id].detalle) + "</p>" : "") +
-      (p.critico && !p.hecho ? '<p class="aviso-critico">' + AVISO_CRITICO + "</p>" : "") +
+      // Decisión 162: el aviso de paso clave ya no se repite en cada paso; queda dentro de "¿Por qué es importante?"
       (p.cambio ? "<p><strong>Cambió:</strong><br><del>Antes: " + esc(p.cuandoAnterior) + "</del><br>" +
         "<ins>Ahora: " + esc(p.cuando) + "</ins></p>" : "") +
       "</li>";
@@ -648,16 +662,22 @@ function pantallaPlan(est) {
 // 5d. Vista simple para el acompañante (y sus datos de contacto)
 function pantallaSimple(est) {
   let html = '<h1 tabindex="-1">Plan para la ' + esc(est.procedimiento.nombre.charAt(0).toLowerCase() + est.procedimiento.nombre.slice(1)) + "</h1>" +
+    avisoCambioHTML(est) +
     pacienteHTML(est) +
     '<p class="cirugia"><strong>Intervención:</strong> ' + textoCirugia(est.fechaCirugia) + "</p>" + procedimientoHTML(est) + lugarHTML() +
     "<p><strong>Acompañante:</strong> " + nombreAcompanante(est.paciente) + "</p>" +
+    // Decisión 167 (Kathy, 2.ª revisión como adulto mayor): cada paso dice si está realizado o pendiente, como el mensaje
+    // de WhatsApp; ya no repite "(cambió)" en todos (el aviso de arriba dice el cambio, y "Pasos" muestra el antes y el ahora)
+    '<p><strong>Preparación:</strong> ' + est.plan.filter(function (p) { return p.hecho; }).length + " de " + est.plan.length + " pasos realizados</p>" +
     '<ol class="simple">';
   est.plan.forEach(function (p) {
-    html += "<li><strong>" + esc(p.cuando) + ":</strong> " + esc(p.titulo) +
-      (p.hecho ? " (hecho)" : "") + (p.cambio ? " (cambió)" : "") + "</li>";
+    html += '<li><span class="' + (p.hecho ? "estado-hecho" : "estado-pendiente") + '">' + (p.hecho ? "✔ Realizado" : "○ Pendiente") + "</span> · " +
+      "<strong>" + esc(p.cuando) + ":</strong> " + esc(p.titulo) + "</li>";
   });
   html += "</ol>" + enviarPlanHTML(est);
-  html += formAcompanante(est, false);
+  // El formulario queda plegado; se abre solo si falta el teléfono del acompañante (para poder enviar por WhatsApp)
+  html += '<details class="como cambiar-datos"' + (acompanante(est.paciente).telefono ? "" : " open") + '><summary>Cambiar datos de contacto</summary>' +
+    formAcompanante(est, false) + "</details>";
   return html;
 }
 
@@ -665,7 +685,7 @@ function pantallaSimple(est) {
 function pacienteHTML(est) {
   const nombre = recuperar("nombre-" + est.paciente.id, "");
   const tipoId = datos.listas.tipo_identificador[String(est.paciente.tipo_identificador)] || "Identificador";
-  return '<p class="cirugia"><strong>Paciente:</strong> ' + (nombre ? esc(nombre) : "Nombre no registrado (puede escribirlo más abajo)") +
+  return '<p class="cirugia"><strong>Paciente:</strong> ' + (nombre ? esc(nombre) : "Nombre no registrado (puede escribirlo en \"Cambiar datos de contacto\")") +
     "<br>" + esc(tipoId) + ': <span class="sin-corte">' + esc(est.paciente.id) + "</span></p>";
 }
 
@@ -893,7 +913,9 @@ function llegaTarde(est, momento) {
 function esLlegada(f) { return f.titulo === "Llegar al centro"; }
 // Decisión 85 (Kathy): alertas de llegada por tiempo de atraso, en vez de "No se ha presentado".
 // Minutos desde la hora de llegada; si el paciente avisó que llegará más tarde, se le descuenta lo que avisó.
-//   menos de 10 min: sin alerta · 10 a 29: atraso leve · 30 a 59: llamar para confirmar · 60 o más: más de 1 hora (prioridad alta)
+//   menos de 10 min: sin alerta · 10 a 29: atraso leve · 30 o más: prioridad alta, llamar para confirmar si viene
+// Decisión 170 (Kathy): desde 30 minutos ya es problema (retrasa el pabellón, al médico y toda la distribución),
+// así que no se separa "más de 1 hora": todos los de 30 minutos o más son un solo grupo de prioridad alta.
 function nivelAtraso(est, momento) {
   if (!llegaTarde(est, momento)) return null;
   const debe = horaLlegada(est);
@@ -901,15 +923,14 @@ function nivelAtraso(est, momento) {
   const avisado = recuperar("atraso-" + est.paciente.id, null);
   const efectivo = min - (avisado ? Math.min(avisado.min, 60) : 0);
   if (efectivo < 10) return null;
-  const nivel = efectivo >= 60 ? "grave" : efectivo >= 30 ? "llamar" : "leve";
+  const nivel = efectivo >= 30 ? "llamar" : "leve";
   return { nivel: nivel, min: min, avisado: avisado ? avisado.min : 0 };
 }
 function etiquetaAtraso(na) {
   if (!na) return "";
   if (na.nivel === "leve") return '<span class="etiqueta leve">Atraso leve: ' + na.min + " min</span>";
   // Decisión 134 (Kathy): desde 30 minutos de atraso también es prioridad alta
-  if (na.nivel === "llamar") return '<span class="etiqueta critico">Prioridad alta: atraso de ' + na.min + " min, llamar para confirmar</span>";
-  return '<span class="etiqueta critico">Prioridad alta: más de 1 hora de atraso (' + na.min + " min)</span>";
+  return '<span class="etiqueta critico">Prioridad alta: atraso de ' + na.min + " min, llamar para confirmar si viene</span>";
 }
 // Ya hubo contacto por la llegada: confirmó que viene en camino
 function vieneEnCamino(id) { const r = contactoRegistro("llegada", id); return r && r.estado === "si"; }
@@ -998,7 +1019,6 @@ function pantallaEnfermera() {
     return na && niveles.indexOf(na.nivel) >= 0 && !vieneEnCamino(n.est.paciente.id); }); };
   const atrasoLeve = conNivel(["leve"]);
   const noLlegan = conNivel(["llamar"]);
-  const masDeUnaHora = conNivel(["grave"]);
   const llegaron = todos.filter(function (n) { const id = n.est.paciente.id;
     return mismoDia(n.est.fechaCirugia, momento) && recuperar("llegada-" + id, null) && !recuperar("ingreso-" + id, null); });
   const atrasados = todos.filter(function (n) { const id = n.est.paciente.id;
@@ -1021,8 +1041,7 @@ function pantallaEnfermera() {
     (ayunoNoContesta.length ? ". " + plural(ayunoNoContesta.length, "no contestó", "no contestaron") : "") + ".", "alertas", "Ver y llamar");
   if (limpiezaSinResolver.length) linea(true, "<strong>" + plural(limpiezaSinResolver.length, "paciente no ha", "pacientes no han") + " confirmado la preparación de limpieza</strong> (" + ids(limpiezaSinResolver) + ")" +
     (limpiezaNoContesta.length ? ". " + plural(limpiezaNoContesta.length, "no contestó", "no contestaron") : "") + ".", "alertas", "Ver y llamar");
-  if (masDeUnaHora.length) linea(true, "<strong>" + plural(masDeUnaHora.length, "paciente lleva", "pacientes llevan") + " más de 1 hora de atraso</strong> (" + ids(masDeUnaHora) + "). Llame para confirmar si viene.", "hoy", "Ver y llamar");
-  if (noLlegan.length) linea(true, "<strong>" + plural(noLlegan.length, "paciente lleva", "pacientes llevan") + " 30 minutos o más de atraso</strong> (" + ids(noLlegan) + "). Llame para confirmar si ya está en el centro o viene en camino.", "hoy", "Ver y llamar");
+  if (noLlegan.length) linea(true, "<strong>" + plural(noLlegan.length, "paciente lleva", "pacientes llevan") + " 30 minutos o más de atraso</strong> (" + ids(noLlegan) + "). Llame para confirmar si viene o no viene, y avise al equipo de enfermería.", "hoy", "Ver y llamar");
   if (atrasoLeve.length) linea(false, plural(atrasoLeve.length, "paciente con", "pacientes con") + " atraso leve, de 10 a 29 minutos (" + ids(atrasoLeve) + ").", "hoy", "Ver agenda de hoy");
   // Decisión 141 (Kathy): la llegada al centro va como alerta propia, más abajo, no como una línea más de Avisos
   if (atrasados.length) linea(false, plural(atrasados.length, "paciente avisó que llegará", "pacientes avisaron que llegarán") + " más tarde (" + ids(atrasados) + ").", "hoy", "Ver agenda de hoy");
@@ -1134,9 +1153,9 @@ function pantallaEnfermera() {
     (prioridadLimpieza.length ? '<ul class="resumen-ayuda prioridad">' + prioridadLimpieza.map(function (n) { return "<li>" + prioridadLimpiezaHTML(n, momento) + "</li>"; }).join("") + "</ul>"
       : "<p>Nadie tiene la preparación de limpieza vencida sin marcar.</p>") +
     // Decisión 134 (Kathy: "prioridad alta pacientes con 30 minutos o más de atraso"): también se listan aquí; los botones de la llamada están en la Agenda de hoy
-    '<h2 class="prioridad-titulo"><span aria-hidden="true">⚠️</span> Prioridad alta: 30 minutos o más de atraso (' + masDeUnaHora.concat(noLlegan).length + ")</h2>" +
-    '<p class="ayuda">Hoy debían llegar al centro y no han llegado. Llame para confirmar si vienen en camino.</p>' +
-    (masDeUnaHora.length + noLlegan.length ? '<ul class="resumen-ayuda prioridad">' + masDeUnaHora.concat(noLlegan).map(function (n) {
+    '<h2 class="prioridad-titulo"><span aria-hidden="true">⚠️</span> Prioridad alta: 30 minutos o más de atraso (' + noLlegan.length + ")</h2>" +
+    '<p class="ayuda">Hoy debían llegar al centro y llevan 30 minutos o más de atraso. Llame para confirmar si vienen o no, y avise al equipo de enfermería.</p>' +
+    (noLlegan.length ? '<ul class="resumen-ayuda prioridad">' + noLlegan.map(function (n) {
       const p = n.est.paciente; const na = nivelAtraso(n.est, momento);
       return '<li><p class="med-titulo"><strong>' + esc(p.id) + nombrePaciente(p) + "</strong> · Intervención: " + formatoHora(n.est.fechaCirugia) + " horas</p>" +
         '<ul class="med-datos"><li><strong>Debía llegar:</strong> a las ' + formatoHora(horaLlegada(n.est)) + " horas (" + na.min + " min de atraso" + (na.avisado ? "; avisó que llegaría " + na.avisado + " min tarde" : "") + ")</li>" +
@@ -1410,14 +1429,36 @@ function prioridadAyunoHTML(n, momento) {
     '<ul class="med-datos"><li><strong>Última comida:</strong> hasta el ' + fechaCorta(f.fecha) + (horas >= 1 ? " (hace " + horas + (horas === 1 ? " hora" : " horas") + ")" : " (hace menos de 1 hora)") + "</li>" +
     "<li><strong>Llamar a:</strong> " + contactoHTML(p) + "</li></ul>";
   if (r && r.estado === "no") {
+    const cf = recuperar("conf-ayuno-" + p.id, null);
+    const detalle = cf ? " Respondió " + esc(quienTexto(cf)) + (cf.esta === "si" && cf.desde ? ": en ayuno desde el " + esc(fechaCorta(fechaDesdeISO(cf.desde))) + " horas" : ": no está en ayuno") + "." : "";
     return html + '<p class="sin-contacto" id="ayuno-' + id + '" tabindex="-1"><strong>✖ No cumple el ayuno</strong> (registrado a las ' + formatoHora(new Date(r.hora)) +
-      " horas). Quedó la consulta al médico en Observaciones.</p>" +
+      " horas)." + detalle + " Quedó la consulta al médico en Observaciones.</p>" +
       '<p><button type="button" class="secundario" data-ayuno="deshacer" data-id="' + id + '">Deshacer</button></p>';
   }
   return html + (c && c.estado === "no" ? '<p class="sin-contacto" id="contacto-ayuno-' + id + '" tabindex="-1"><strong>✖ No se pudo contactar</strong> al paciente ni al acompañante (' + formatoHora(new Date(c.hora)) + " horas). Vuelva a intentar.</p>" : "") +
-    '<div class="botones"><button type="button" data-ayuno="si" data-id="' + id + '">Confirmó que está en ayuno</button>' +
-    '<button type="button" class="secundario" data-ayuno="no" data-id="' + id + '">No está en ayuno</button>' +
-    '<button type="button" class="secundario" data-contacto="ayuno" data-id="' + id + '" data-estado="no">No se pudo contactar al paciente ni al acompañante</button></div>';
+    ayunoFlujoHTML(n, f) +
+    '<div class="botones"><button type="button" class="secundario" data-contacto="ayuno" data-id="' + id + '" data-estado="no">No se pudo contactar al paciente ni al acompañante</button></div>';
+}
+// Decisión 175 (Kathy: "debemos confirmar desde cuándo está en ayuno, la fecha y la hora. Lo mismo que hacemos con el tema del medicamento"):
+// 1. Quién respondió 2. ¿Está en ayuno? 3. Desde qué día y hora. Cumple si empezó el ayuno a la hora de la "Última comida" o antes.
+function ayunoFlujoHTML(n, f) {
+  const p = n.est.paciente;
+  const id = esc(p.id);
+  const a = acompanante(p);
+  const radio = function (nombre, valor, texto) {
+    return '<label class="opcion"><input type="radio" name="' + nombre + "-" + id + '" value="' + valor + '"> <span>' + texto + "</span></label>";
+  };
+  return '<details class="como med-flujo" open><summary>Registrar lo que respondió</summary>' +
+    '<form class="form-ayuno" data-ayuno-form="' + id + '" novalidate>' +
+    '<div class="med-preguntas">' +
+    "<fieldset><legend>1. ¿Quién respondió?</legend>" + radio("ay-quien", "paciente", "El paciente") +
+      radio("ay-quien", "acompanante", a.nombre ? esc(a.nombre) + (a.parentesco ? " (" + esc(a.parentesco) + ")" : "") + ", acompañante" : "El acompañante") + "</fieldset>" +
+    "<fieldset><legend>2. ¿Está en ayuno?</legend>" + radio("ay-esta", "si", "Sí, está en ayuno") + radio("ay-esta", "no", "No está en ayuno") + "</fieldset></div>" +
+    '<label for="ay-desde-' + id + '">3. ¿Desde qué día y hora está en ayuno?</label>' +
+    '<p class="ayuda" id="ay-desde-ayuda-' + id + '">Debía empezar el ayuno a más tardar el ' + fechaCorta(f.fecha) + " horas. Si no está en ayuno, déjelo como está.</p>" +
+    '<input type="datetime-local" id="ay-desde-' + id + '" aria-describedby="ay-desde-ayuda-' + id + '" value="' + aFechaLocal(f.fecha) + '">' +
+    '<p><button type="submit">Guardar</button></p>' +
+    '<p id="ay-estado-' + id + '" role="status"></p></form></details>';
 }
 // Decisión 104 (Kathy: "mucha información"): datos clave en líneas cortas, sin repetir "Prioridad alta" (ya lo dice el título)
 function fechaCorta(f) { return formatoDiaCompleto(f) + ", " + formatoHora(f); }
@@ -1628,6 +1669,8 @@ function tarjetaAgenda(n, momento) {
   else if (mismoDia(n.est.fechaCirugia, momento) && recuperar("llegada-" + p.id, null)) etiquetas.push('<span class="etiqueta">Avisó que llegó</span>');
   else if (mismoDia(n.est.fechaCirugia, momento) && recuperar("atraso-" + p.id, null)) etiquetas.push('<span class="etiqueta">Avisó atraso: ' + textoAtraso(recuperar("atraso-" + p.id).min) + "</span>");
   if (esReprogramada(n.est)) { etiquetas.push('<span class="etiqueta">Reprogramada</span>'); etiquetas.push(etiquetaConfirmacion(n.est.cambio)); }
+  const confAy = recuperar("conf-ayuno-" + p.id, null);
+  if (confAy && confAy.esta === "si" && confAy.desde && !recuperar("ayuno-" + p.id, null)) etiquetas.push('<span class="etiqueta">✔ Ayuno confirmado por ' + esc(quienTexto(confAy)) + ", desde las " + formatoHora(fechaDesdeISO(confAy.desde)) + "</span>");
   const confMed = recuperar("conf-med-" + p.id, null);
   if (confMed && confMed.cumple !== false) etiquetas.push('<span class="etiqueta">✔ Medicamento confirmado por ' + esc(quienTexto(confMed)) + ", a las " + formatoHora(new Date(confMed.hora)) + "</span>");
   if (!etiquetas.length) etiquetas.push('<span class="etiqueta">Sin alertas</span>');
@@ -1700,6 +1743,12 @@ function enlacePlan(est) {
 }
 
 // Decisión 149: paciente.html marca la pestaña como "solo paciente" (demo.html lo quita)
+// Decisión 165 (Kathy): en el enlace de prueba la persona parte de cero, sin pasos marcados. Los datos de ejemplo
+// del desafío traen pasos ya marcados (por ejemplo "Preparar sus documentos" de PAC-062); en la demo se mantienen (CA7).
+function marcadosIniciales(paciente) {
+  return window.MODO_PRUEBA ? [] : (paciente.pasos_marcados || []);
+}
+
 // Decisión 157: en paciente.html?caso=cambio el ejemplo del número es 062 (el caso al que le cambiaron la hora).
 function casoCambioPrueba() {
   try { return !!window.MODO_PRUEBA && new URLSearchParams(location.search).get("caso") === "cambio"; } catch (e) { return false; }
@@ -1981,6 +2030,45 @@ main.addEventListener("submit", function (e) {
       campo.focus();
     }
   }
+  if (e.target.classList && e.target.classList.contains("form-ayuno")) {   // decisión 175
+    const id = e.target.getAttribute("data-ayuno-form");
+    const est = estadoPaciente(pacientePorId(id));
+    const paso = est.plan.find(esAyuno);
+    const estado = document.getElementById("ay-estado-" + id);
+    const campo = document.getElementById("ay-desde-" + id);
+    campo.removeAttribute("aria-invalid");
+    const val = function (nombre) { const r = e.target.querySelector('input[name="' + nombre + "-" + id + '"]:checked'); return r ? r.value : ""; };
+    const primero = function (nombre) { return e.target.querySelector('input[name="' + nombre + "-" + id + '"]'); };
+    const quien = val("ay-quien"), esta = val("ay-esta");
+    if (!quien) { estado.textContent = "Marque quién respondió."; primero("ay-quien").focus(); return; }
+    if (!esta) { estado.textContent = "Marque si está en ayuno."; primero("ay-esta").focus(); return; }
+    const desde = esta === "si" && campo.value ? fechaDesdeISO(campo.value) : null;
+    if (esta === "si" && !desde) { estado.textContent = "Escriba el día y la hora."; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
+    if (desde && desde > ahora()) { estado.textContent = "Esa fecha todavía no llega. Escriba desde cuándo está en ayuno."; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
+    const a = acompanante(est.paciente);
+    const conf = { quien: quien, nombre: quien === "acompanante" ? a.nombre : "", parentesco: quien === "acompanante" ? a.parentesco : "",
+      esta: esta, desde: desde ? campo.value : "", hora: ahora().toISOString() };
+    const conQuien = quien === "acompanante" ? "con su acompañante" + (a.nombre ? " " + a.nombre : "") : "con usted";
+    guardar("conf-ayuno-" + id, conf);
+    guardar("contacto-ayuno-" + id, { estado: "si", hora: ahora().toISOString() });
+    if (desde && desde <= paso.fecha) {
+      marcarPaso(id, paso.id, true);
+      registrarPorEnfermeria(id, paso.id, "confirmó por teléfono " + conQuien + " que está en ayuno desde el " + formatoDiaCompleto(desde) + " a las " + formatoHora(desde) + " horas.");
+      almacen.removeItem("ayuno-" + id);
+      mostrar();
+      const t = document.getElementById("titulo-ayuno") || main.querySelector("h1"); if (t) t.focus();
+      decir("Registrado: " + id + " está en ayuno desde el " + formatoDiaCompleto(desde) + " a las " + formatoHora(desde) + " horas. Cumple el ayuno.");
+      return;
+    }
+    guardar("ayuno-" + id, { estado: "no", hora: ahora().toISOString() });
+    agregarObs(id, "Consultar con médico tratante: " + id + " no cumple el ayuno (" +
+      (desde ? "está en ayuno desde las " + formatoHora(desde) + " del " + formatoDia(desde) + "; " : "no está en ayuno; ") +
+      "última comida hasta las " + formatoHora(paso.fecha) + " del " + formatoDia(paso.fecha) + ")");
+    mostrar();
+    const t = document.getElementById("ayuno-" + id); if (t) t.focus();
+    decir("Registrado: no cumple el ayuno. Quedó la consulta al médico.");
+    return;
+  }
   if (e.target.classList && e.target.classList.contains("form-med")) {
     const id = e.target.getAttribute("data-med");
     const r = evaluarMed(id);
@@ -2248,6 +2336,7 @@ main.addEventListener("click", function (e) {
       decir("Registrado: no cumple el ayuno. Quedó la consulta al médico.");
     } else if (b.dataset.ayuno === "deshacer") {
       almacen.removeItem("ayuno-" + id);
+      almacen.removeItem("conf-ayuno-" + id);
       mostrar();
       const t = document.getElementById("titulo-ayuno"); if (t) t.focus();
       decir("Registro deshecho.");
@@ -2357,8 +2446,10 @@ masAbajo.innerHTML = 'Hay más abajo <span class="flecha" aria-hidden="true">↓
 document.body.appendChild(masAbajo);
 function revisarMasAbajo() {
   const enEnfermeria = document.body.classList.contains("vista-enfermera");
-  const falta = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
-  const ver = !enEnfermeria && falta > 48;
+  // Decisión 161 (revisión como adulto mayor): tapaba texto. Ahora solo sale arriba de la pantalla (se esconde apenas
+  // la persona baja un poco) y solo si falta contenido de la guía, no solo el pie de página.
+  const falta = main.getBoundingClientRect().bottom - window.innerHeight;
+  const ver = !enEnfermeria && window.scrollY < 80 && falta > 48;
   if (masAbajo.hidden === ver) masAbajo.hidden = !ver;
   document.body.classList.toggle("con-mas-abajo", ver);
 }

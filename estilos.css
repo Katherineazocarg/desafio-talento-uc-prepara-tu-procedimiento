@@ -470,3 +470,14 @@ button.como-enlace { background: none; border: none; color: var(--principal); te
   min-height: 44px; padding: .4rem 0; width: auto; }
 button.como-enlace:hover { background: none; color: var(--principal); }
 html.alto-contraste button.como-enlace { background: none; color: var(--principal); }
+/* Decisión 160: datos de la intervención plegados en la primera vez */
+.datos-primera { margin-top: 1rem; }
+/* Decisión 167: estado de cada paso en la vista del acompañante */
+.estado-pendiente { font-weight: 700; }
+.cambiar-datos { margin-top: 1.5rem; }
+/* Decisión 168 (Kathy, 2.ª revisión): en el celular el menú va siempre de a dos, también con letra al 200 %
+   (antes quedaba uno debajo del otro y ocupaba media pantalla). Los textos pueden pasar a dos líneas, nunca se cortan. */
+@media (max-width: 40em) {
+  nav ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  nav a { overflow-wrap: break-word; hyphens: manual; line-height: 1.15; }
+}
