@@ -8,7 +8,7 @@
      cuando vuelve la conexión. Mientras tanto, lo que llega de la tabla no pisa esos cambios.
    - Solo se acepta lo que tiene la forma que espera la app (datoCompartidoValido en app.js): una fila falsa se ignora.
    - Lo que es de cada aparato NO se comparte: quién entró (paciente), la clave del paciente (pin-...), la hora simulada,
-     el alto contraste, la pestaña abierta y la sesión de enfermería.
+     la pestaña abierta, la sesión de enfermería y si ya vio "Cómo se usa esta guía".
    - Si no hay datos de conexión en config.js, la app sigue funcionando sola, sin servidor.
    Usa la API REST de Supabase con fetch, sin librerías externas. */
 (function () {
@@ -22,7 +22,7 @@
   const encabezados = { "apikey": cfg.clavePublica, "Content-Type": "application/json" };
   if (/^eyJ/.test(cfg.clavePublica)) encabezados["Authorization"] = "Bearer " + cfg.clavePublica;
 
-  const SOLO_ESTE_APARATO = /^(solo-paciente|paciente|pin-.*|ahora-demo|alto-contraste|pestana-enf|qa-.*|sync-.*)$/;
+  const SOLO_ESTE_APARATO = /^(solo-paciente|paciente|pin-.*|ahora-demo|pestana-enf|qa-.*|sync-.*|uso-visto-.*)$/;   // decisión 189: "Cómo se usa esta guía" ya vista es de cada aparato
   function seComparte(k) { return typeof k === "string" && k.length <= 120 && !SOLO_ESTE_APARATO.test(k); }
   // Revisa la forma del dato con las reglas de app.js (en la portada demo.html no está app.js: se acepta lo que tenga clave de paciente)
   function esValido(k, valor) {
@@ -89,6 +89,7 @@
   // 2) Traer la tabla (completa o solo lo nuevo) y actualizar la pantalla si algo cambió
   function escribiendo() {
     const a = document.activeElement;
+    if (typeof window.hayFormularioSinGuardar === "function" && window.hayFormularioSinGuardar()) return true;   // decisión 208
     return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "checkbox" && a.type !== "radio";
   }
   function traer(primeraVez) {

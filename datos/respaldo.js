@@ -536,7 +536,7 @@ window.DATOS_RESPALDO = {
       },
       "S2": {
         "como": [
-          "Su cédula de identidad.",
+          "Su carnet de identidad.",
           "La orden médica de su procedimiento.",
           "Una lista con todos los medicamentos que toma."
         ],
@@ -581,7 +581,7 @@ window.DATOS_RESPALDO = {
       "Deja de tomar el medicamento anticoagulante de ejemplo que te indicó tu médico. Si tienes dudas, llama al centro.": "Deje de tomar el medicamento que le indicó su médico. Si tiene dudas, pida ayuda.",
       "Después de esta hora no comas ni tomes líquidos, salvo agua en poca cantidad.": "Después de esta hora no coma ni tome líquidos, salvo agua en poca cantidad.",
       "Dúchate la noche anterior con el jabón que te entregaron.": "Dúchese la noche anterior con el jabón que le entregaron.",
-      "Junta tu cédula, la orden médica y la lista de tus medicamentos.": "Junte su cédula, la orden médica y la lista de sus medicamentos.",
+      "Junta tu cédula, la orden médica y la lista de tus medicamentos.": "Junte su carnet de identidad, la orden médica y la lista de sus medicamentos.",
       "Llega a la recepción del centro con tu acompañante.": "Llegue a la recepción del centro con su acompañante.",
       "Toma la preparación de limpieza que te entregaron, en la hora indicada.": "Tome la preparación de limpieza que le entregaron, a la hora indicada.",
       "Usa ropa suelta y cómoda. No uses joyas ni esmalte de uñas.": "Use ropa suelta y cómoda. No use joyas ni esmalte de uñas.",
