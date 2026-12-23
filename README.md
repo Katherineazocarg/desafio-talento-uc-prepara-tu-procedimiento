@@ -266,7 +266,7 @@ El desafío pide compartir el plan o verlo en una vista simple. Hice las dos cos
 
 #### La llegada al centro
 
-- **Conexión con admisión (simulada).** Cuando el paciente toca "Ya llegué al centro", aparece una alerta verde con la hora y el botón "Ingresó". Si no lo marcó, la enfermera puede anotar "Viene en camino" o "Ya llegó" por él. *Por qué:* veo quiénes llegaron, quiénes no y a quién tengo que llamar, sin estar revisando papeles.
+- **Conexión con admisión (simulada).** Cuando el paciente toca "Ya llegué al centro", aparece una alerta verde con la hora y el botón "Ingresó". Si no lo marcó, la enfermera puede anotar "Viene en camino" o "Ya llegó" por él. *Por qué:* veo quiénes llegaron, quiénes no y a quién tengo que llamar, sin estar revisando papeles. Al marcar "Ingresó", o si el paciente avisó que llegó, "Llegar al centro" deja de aparecer como pendiente en "Alertas". *Antes* seguía ahí aunque ya hubiera llegado; lo noté usando la app.
 
 #### Llamar sin buscar
 
@@ -337,19 +337,19 @@ También me hicieron acotaciones, y cada una terminó en un cambio:
 - **Mi propia revisión:** recorrí la app completa como paciente y como enfermera, en el celular y en el computador, y ahí encontré la mayoría de los cambios. En mi teléfono, con versiones anteriores a la final, envié el plan por WhatsApp y comprobé el zoom al 200 %: el texto se reacomoda sin cortarse.
 - **Seguridad y uso intensivo:** pedí revisar la app "como si fuera un atacante" y pensando en un hospital con más de 1000 pacientes al año. El detalle está en [revision-seguridad-y-escala.md](revision-seguridad-y-escala.md).
 
-Las pruebas automáticas las preparó y las corrió la IA. La regla fue repetirlas después de cada mejora, antes de seguir. La versión que entrego es la 69. La última corrida completa de los recorridos fue en la 67; después cambié la pantalla de datos y la de "Ayuda y dudas", y se repitió esto:
+Las pruebas automáticas las preparó y las corrió la IA. La regla fue repetirlas después de cada mejora, antes de seguir. La versión que entrego es la 70. La última corrida completa de los recorridos fue en la 69; después corregí la llegada al centro, y en la 70 se repitió lo que ese cambio tocaba:
 
 | Prueba | Qué revisa | Resultado |
 |---|---|---|
-| Reglas (`node pruebas.test.js`) | Compara la app con los resultados oficiales de CA1, CA2, CA3 y CA7 | 14 de 14, en la versión 69 |
-| Criterios en pantalla | CA1 a CA7, uno por uno, como los vería una persona | Pasan los 7, en la versión 69 |
-| Recorridos con un navegador automático (Playwright) | Ingreso, cambio de fecha, atrasos, pedido de ayuda, llamadas, calendario, registro, uso sin conexión y enlace de prueba | Versión 67: 56 recorridos, 54 pasaron a la primera y 2 al repetirlos. Versión 69: se repitieron los que tocan lo que cambió y se agregaron dos nuevos; todos pasaron |
-| Accesibilidad (axe-core, WCAG 2.1 AA) | 51 vistas: celular, celular con la letra al doble y computador | 0 errores, sin desplazamiento horizontal, en la versión 69 |
-| Revisión final aparte, hecha por la IA como paciente, enfermera y jurado | Las 42 horas de los planes contra otro cálculo, los límites de "Necesita ayuda", el uso sin conexión, abrir con doble clic, claves correctas e incorrectas y datos guardados por la versión anterior | Aprobada en la versión 67. En la 69 se repitieron las 42 horas y los límites de "Necesita ayuda": coinciden |
+| Reglas (`node pruebas.test.js`) | Compara la app con los resultados oficiales de CA1, CA2, CA3 y CA7 | 14 de 14, en la versión 70 |
+| Criterios en pantalla | CA1 a CA7, uno por uno, como los vería una persona | Pasan los 7, en la versión 70 |
+| Recorridos con un navegador automático (Playwright) | Ingreso, cambio de fecha, atrasos, pedido de ayuda, llamadas, calendario, registro, uso sin conexión y enlace de prueba | Versión 69: 58 recorridos. 55 pasaron a la primera, 2 al repetirlos (en uno se corrigió la prueba) y 1 falló porque revisaba el orden antiguo de la pantalla de datos, que ya cambié. Versión 70: se repitieron los que tocan el último cambio y se agregó uno nuevo; todos pasaron |
+| Accesibilidad (axe-core, WCAG 2.1 AA) | 51 vistas: celular, celular con la letra al doble y computador | 0 errores, sin desplazamiento horizontal, en la versión 70 |
+| Revisión final aparte, hecha por la IA como paciente, enfermera y jurado | Las 42 horas de los planes contra otro cálculo, los límites de "Necesita ayuda", el uso sin conexión, abrir con doble clic, claves correctas e incorrectas y datos guardados por la versión anterior | Aprobada en la versión 67. En la 70 se repitieron las 42 horas y los límites de "Necesita ayuda": coinciden |
 
 Solo la primera está en el repositorio. Se puede repetir con ese comando, que al final muestra el total, cuántas pasaron y cuántas fallaron.
 
-**Cuántas veces se probó.** Estos son los recorridos automáticos de la última etapa, hasta la versión 67; los de la 69 no están sumados. Los de antes no quedaron guardados, y las veces que la probé yo a mano no las conté.
+**Cuántas veces se probó.** Estos son los recorridos automáticos de la última etapa, hasta la versión 67; los de la 69 y la 70 no están sumados. Los de antes no quedaron guardados, y las veces que la probé yo a mano no las conté.
 
 | Veces que se corrieron | Pruebas en total | Pasaron | Fallaron |
 |---|---|---|---|
@@ -383,21 +383,21 @@ Varios ya están en su tema: el caso a 25 horas de la intervención y el medicam
 
 ### Mis decisiones en números
 
-Llamo decisión a cada cosa que se definió sobre la app: qué poner, qué sacar o cómo mostrarlo. En total registré 267. Esta tabla muestra de quién partió cada una:
+Llamo decisión a cada cosa que se definió sobre la app: qué poner, qué sacar o cómo mostrarlo. En total registré 268. Esta tabla muestra de quién partió cada una:
 
 | De quién partió | Decisiones |
 |---|---|
-| De mí: lo pedí, lo elegí o nació de algo que observé | 214 |
+| De mí: lo pedí, lo elegí o nació de algo que observé | 215 |
 | De la IA: me lo propuso, y lo acepté o lo ajusté | 28 |
 | De la IA: me lo propuso, y lo rechacé, como el "Resumen para la ficha" | 4 |
 | De la IA: arreglos que hizo sin pedirme confirmación | 21 |
-| **Total** | **267** |
+| **Total** | **268** |
 
-Estas son las mismas 267 decisiones, separadas por tema. Se lee así: en enfermería se tomaron 58 decisiones en total; de esas, 46 partieron de mí y 12 de la IA.
+Estas son las mismas 268 decisiones, separadas por tema. Se lee así: en enfermería se tomaron 59 decisiones en total; de esas, 47 partieron de mí y 12 de la IA.
 
 | Tema | Decisiones en total | Partieron de mí | Partieron de la IA | Un ejemplo |
 |---|---|---|---|---|
-| Organización de enfermería | 58 | 46 | 12 | Un usuario personal, para saber quién registra |
+| Organización de enfermería | 59 | 47 | 12 | Un usuario personal, para saber quién registra |
 | Alcance, pruebas, documentos y entrega | 54 | 43 | 11 | Marcar los extras como extras |
 | Diseño y lectura fácil | 46 | 37 | 9 | El siguiente paso, siempre primero |
 | Criterio clínico y alertas | 28 | 27 | 1 | Confirmar desde cuándo está en ayuno |
@@ -405,13 +405,13 @@ Estas son las mismas 267 decisiones, separadas por tema. Se lee así: en enferme
 | Palabras y tono | 24 | 19 | 5 | Explicar los pasos críticos sin asustar |
 | Acompañante y comunicación | 18 | 14 | 4 | Enviar el plan por WhatsApp |
 | Accesibilidad | 11 | 5 | 6 | Zoom hasta 200 % sin perder nada |
-| **Total** | **267** | **214** | **53** | |
+| **Total** | **268** | **215** | **53** | |
 
 Donde más decidí yo fue en el criterio clínico: 27 de 28 partieron de mí. Donde más me apoyé en la IA fue en la accesibilidad: 6 de 11 partieron de ella.
 
 ### Cómo fui mejorando la app cuando ya estaba armada
 
-La primera versión cumplía las reglas y los criterios con los datos oficiales. Desde ahí, cada vuelta fue igual: la miraba en pantalla, pedía un cambio, lo probaba, y decidía si se quedaba, se ajustaba o se sacaba. Después se repetían las pruebas de los criterios, para no romper lo que ya funcionaba. Voy en la versión número 69, que es la que entrego.
+La primera versión cumplía las reglas y los criterios con los datos oficiales. Desde ahí, cada vuelta fue igual: la miraba en pantalla, pedía un cambio, lo probaba, y decidía si se quedaba, se ajustaba o se sacaba. Después se repetían las pruebas de los criterios, para no romper lo que ya funcionaba. Voy en la versión número 70, que es la que entrego.
 
 | Cómo la revisé | Qué encontré | Qué cambió |
 |---|---|---|

@@ -1055,7 +1055,9 @@ function revisarPacientes(momento) {
     const est = estadoPaciente(pac);
     // R7 tal cual está en logica.js (las pruebas de CA7 la usan). Decisión 89: quien entra solo por "Llegar al centro"
     // aparece en "Necesita ayuda" (cumple CA7) con una etiqueta gris, sin alerta roja ni aviso; el mismo día mandan las alertas de atraso.
-    const faltanR7 = necesitaAyuda(est.fechaCirugia, est.plan, momento);
+    // Decisión 267 (Kathy): si enfermería registró "Ingresó" o el paciente avisó que llegó, "Llegar al centro" ya no lo deja en "Necesita ayuda"
+    const yaLlego = ((recuperar("ingreso-" + pac.id, null) || {}).estado === "si") || !!recuperar("llegada-" + pac.id, null);
+    const faltanR7 = necesitaAyuda(est.fechaCirugia, est.plan, momento).filter(function (f) { return !(yaLlego && esLlegada(f)); });
     const faltan = faltanR7.filter(function (f) { return !esLlegada(f); });
     const soloLlegada = faltanR7.length > 0 && faltan.length === 0;
     let pidio = recuperar("ayuda-" + pac.id, null);
