@@ -1,6 +1,6 @@
 /* sw.js: guarda los archivos en el teléfono para que la guía funcione sin conexión
-   después de la primera carga. Si cambias algún archivo, sube el número de versión. */
-const VERSION = "guia-v64";
+   después de la primera carga. Si cambias algún archivo, sube el número de versión (aquí y en los "?v=" de los HTML). */
+const VERSION = "guia-v67";
 const ARCHIVOS = [
   "./", "./index.html", "./enfermeria.html", "./paciente.html", "./demo.html", "./estilos.css", "./logica.js", "./app.js", "./manifest.json",
   "./datos/procedimientos.json", "./datos/pacientes_demo.json",
@@ -27,7 +27,10 @@ self.addEventListener("activate", function (e) {
 self.addEventListener("fetch", function (e) {
   if (e.request.method !== "GET") return;
   if (new URL(e.request.url).origin !== self.location.origin) return;   // la base de datos extra (Supabase) no se guarda aquí
-  e.respondWith(fetch(e.request).then(function (r) {
+  // Decisión 253: "no-cache" pide al servidor la versión vigente (no la copia vieja del navegador), para que una página
+  // nueva no se mezcle con un app.js antiguo. Los HTML piden además app.js?v=67, estilos.css?v=67, etc.
+  const pedido = e.request.mode === "navigate" ? fetch(e.request) : fetch(e.request, { cache: "no-cache" });
+  e.respondWith(pedido.then(function (r) {
     if (r && r.ok && new URL(e.request.url).origin === self.location.origin) {
       const copia = r.clone();
       caches.open(VERSION).then(function (c) { c.put(e.request, copia); });

@@ -606,3 +606,9 @@ main, .tarjeta, .paso, form, details.donde { container-type: inline-size; }
 .ahora-grande { font-size: 1.1em; margin-bottom: 0; }
 /* Decisión 238: recuadros de arriba de Inicio con interlineado algo menor, para que el siguiente paso siga a la vista (R2) */
 .cirugia-top, .alerta.aviso-corto p, .recordatorio.enf-actualizo p, .fecha-hoy { line-height: 1.4; }
+/* Decisión 260: cada día del calendario es un botón; el elegido lleva borde grueso y ✔ (aria-pressed) */
+.cal-dia-btn { display: block; width: 100%; text-align: left; background: none; border: 0; padding: .2rem; min-height: 44px; color: var(--principal); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; overflow-wrap: anywhere; }
+.cal-dia.cal-elegido { border-color: var(--principal); border-width: 4px; background: #f6f1f8; }
+/* Decisión 261: ficha del paciente dentro de "Ayuda y dudas" */
+.ficha-ayuda > summary { cursor: pointer; font-weight: 600; color: var(--principal); padding: .4rem 0; min-height: 44px; }
+.resumen-ayuda > li:focus { outline: 4px solid var(--principal); outline-offset: 2px; }
