@@ -767,6 +767,12 @@ function pantallaInicio(est) {
   // "Antes de empezar: sus datos de contacto" mientras falte el teléfono del acompañante (antes, decisión 160, el formulario
   // tapaba el paso). Así R2 se cumple aunque no haya llenado los datos, y enfermería igual los pide.
   const faltanDatos = !acompanante(est.paciente).telefono && !recuperar("ac-despues-" + est.paciente.id, false);
+  // Decisión 266 (Kathy: "la primera pantalla que tiene que aparecer es la de los datos del paciente"): mientras falten los datos,
+  // Inicio muestra solo el formulario; al guardarlos aparece la pantalla principal con el paso y el avance (R2 habla de la pantalla principal)
+  if (faltanDatos && !intervencionNoRealizada(est)) {
+    return html + cirugiaTop + formAcompanante(est, true) +
+      '<p><a class="boton ayuda-btn ancho" href="#ayuda">Tengo una duda o necesito ayuda</a></p>' + (window.MODO_PRUEBA ? "" : panelDemo(est));
+  }
 
   // Decisión 220 (R2): si arriba hay un aviso, "¿Cómo se usa esta guía?" baja a después del paso, para que la fecha del paso
   // se siga viendo en la primera pantalla del celular (sin aviso queda donde estaba)
@@ -1557,7 +1563,7 @@ function pantallaEnfermera() {
           "</strong> · llamado a las " + fechaHoraEnf(n.llamado) + "</p>";
         return '<li id="ayuda-' + esc(p.id) + '"><p class="med-titulo"><strong class="sin-corte">' + esc(p.id) + "</strong>" + nombrePaciente(p) + " · " +
           fechaHoraEnf(n.est.fechaCirugia) + "</p>" +
-          (n.pidio ? "<p>Pidió que le llamen" + (n.pidio.quien === "acompanante" ? " (a su acompañante)" : "") + (n.pidio.duda ? ". <strong>Duda:</strong> " + esc(n.pidio.duda) : ".") + "</p>" : "") +
+          (n.pidio ? "<p>Pidió que le llamen" + (n.pidio.quien === "acompanante" ? " (a su acompañante)" : "") + " a las " + fechaHoraEnf(new Date(n.pidio.hora)) + (n.pidio.duda ? ". <strong>Duda:</strong> " + esc(n.pidio.duda) : ".") + "</p>" : "") +
           estado +
           '<details class="ficha-ayuda" data-ficha="' + esc(p.id) + '"' + (fichasAyudaAbiertas[p.id] ? " open" : "") + "><summary>" +
           (atendidos ? "Ver la ficha" : "Abrir la ficha para llamar y registrar") + '<span class="solo-lector"> de ' + esc(p.id) + "</span></summary>" +
@@ -2283,6 +2289,13 @@ function accionesActuales(id) {
   if (ca && ca.esta !== "si") add(ca.hora, "Llamada por el ayuno: habló con " + (ca.quien === "acompanante" ? "el acompañante" + (ca.nombre ? " " + ca.nombre : "") : "el paciente") + "; no está en ayuno.");
   const v = recuperar("verificado-" + id, null); const vq = recuperar("verif-quien-" + id, null);   // decisión 262: a quién se llamó
   if (v) add(v, vq ? "Llamada del día antes: confirmó los pasos por teléfono con " + (vq === "acompanante" ? "el acompañante." : "el paciente.") : "Llamada del día antes registrada como hecha.");
+  let pid = recuperar("ayuda-" + id, null); const ll = recuperar("llamado-" + id, null);   // decisión 265: la llamada por el pedido de ayuda
+  if (typeof pid === "string") pid = { hora: pid, quien: "paciente", duda: "" };
+  if (ll && pid) {
+    const pend = (recuperar("obs-" + id, []) || []).some(function (o) { return esConsulta(o) && !o.resuelta; });
+    add(ll, "Llamó por el pedido de ayuda" + (pid.quien === "acompanante" ? " (al acompañante)." : " (al paciente).") +
+      (pid.duda ? (pend ? " La duda queda como consulta pendiente con el médico." : " Se resolvió la duda del paciente.") : ""));
+  }
   (recuperar("obs-" + id, []) || []).forEach(function (o) { add(o.hora, "Observación: " + o.texto);
     if (o.resuelta) add(o.resuelta, "Duda resuelta" + (o.respuesta ? " (" + o.respuesta + ")" : "") + "; se avisó " + (o.aviso === "acompanante" ? "al acompañante." : "al paciente.")); });
   const c = est.cambio;
@@ -2299,10 +2312,14 @@ function accionesActuales(id) {
 }
 function registroEnfermeriaHTML(id) {
   const est = estadoPaciente(pacientePorId(id)); const p = est.paciente; const l = accionesEnfermeria(id);
-  return '<details class="registro-enf"><summary>Registro de acciones de enfermería (' + l.length + ")</summary>" +
+  const nh = l.filter(function (x, i) { return !i || fechaHoraEnf(x.hora) !== fechaHoraEnf(l[i - 1].hora); }).length;   // decisión 265: cuenta las entradas que se ven
+  return '<details class="registro-enf"><summary>Registro de acciones de enfermería (' + nh + ")</summary>" +
     '<p class="chico-texto"><strong>' + esc(p.id) + "</strong>" + nombrePaciente(p) + " · " + esc(est.procedimiento.nombre) + " · intervención programada: " +
     esc(formatoDiaCompleto(est.fechaCirugia)) + ", " + formatoHora(est.fechaCirugia) + " horas · enfermería: " + esc(NOMBRE_ENFERMERA) + " (usuario de demostración).</p>" +
-    (l.length ? '<ol class="registro-lista">' + l.map(function (x) { return "<li><strong>" + esc(fechaHoraEnf(x.hora)) + "</strong> · " + esc(x.texto) + " <em>Registró: " + esc(NOMBRE_ENFERMERA) + ".</em></li>"; }).join("") + "</ol>"
+    // Decisión 265 (Kathy: "hay cosas que se repiten en el registro"): lo hecho a la misma hora queda en una sola entrada
+    (l.length ? '<ol class="registro-lista">' + (function () { const g = [];
+      l.forEach(function (x) { const h = fechaHoraEnf(x.hora); if (g.length && g[g.length - 1].h === h) g[g.length - 1].t.push(x.texto); else g.push({ h: h, t: [x.texto] }); });
+      return g.map(function (x) { return "<li><strong>" + esc(x.h) + "</strong> · " + esc(x.t.join(" ")) + " <em>Registró: " + esc(NOMBRE_ENFERMERA) + "</em></li>"; }).join(""); })() + "</ol>"
       : "<p>Todavía no hay acciones de enfermería registradas.</p>") +
     '<p class="ayuda">Se llena solo con lo que se marca en esta guía. Es una simulación: no es el registro clínico ni está conectado a la ficha clínica electrónica (eso sería un paso siguiente).</p></details>';
 }
@@ -2312,7 +2329,7 @@ function tarjetaAgenda(n, momento, enAyuda) {
   const verificado = recuperar("verificado-" + p.id, null);
   const etiquetas = [];
   if (n.faltan.length) etiquetas.push('<span class="etiqueta critico">Necesita ayuda</span>');
-  if (n.pidio) etiquetas.push('<span class="etiqueta critico">Pidió que le llamen</span>');
+  if (n.pidio && !enAyuda) etiquetas.push('<span class="etiqueta critico">Pidió que le llamen</span>');   // decisión 265: en Ayuda y dudas ya sale arriba
   const medV = n.vencidos && n.vencidos.some(esMedicamento);
   const ayunoV = n.vencidos && n.vencidos.some(esAyuno);
   if (medV) etiquetas.push('<span class="etiqueta critico">Prioridad alta: medicamento sin suspender</span>');
@@ -2348,7 +2365,7 @@ function tarjetaAgenda(n, momento, enAyuda) {
       esc(textoEnf(n.est.fechaOriginal)) + '.</p><p><button type="button" class="secundario" data-deshacer-reprog="' + esc(p.id) + '">Deshacer reprogramación</button></p>' : "") +
     '<p class="contacto-agenda"><strong>Llamar a:</strong> ' + contactoHTML(p) + "</p>";   // decisión 200
 
-  if (n.pidio) {
+  if (n.pidio && !enAyuda) {   // decisión 265: en Ayuda y dudas el pedido y la duda ya salen arriba
     html += "<p><strong>Pidió que le llamen</strong> a las " + fechaHoraEnf(new Date(n.pidio.hora)) + ".</p>" +
       "<p><strong>Llamar a:</strong> " + (n.pidio.quien === "acompanante" ? "su acompañante" : "el paciente") + "</p>" +
       (n.pidio.duda ? "<p><strong>Duda:</strong> " + esc(n.pidio.duda) + "</p>" : "");
@@ -2363,7 +2380,7 @@ function tarjetaAgenda(n, momento, enAyuda) {
   if ((n.faltan.length || n.pidio) && (!manana || (enAyuda && n.pidio)) && !verificado) {   // decisión 261: en Ayuda y dudas se registra ahí mismo   // el día antes, una sola llamada cubre todo (botón de abajo)
     // Los datos no traen teléfonos: la enfermera llama desde la ficha y registra aquí que ya llamó
     html += (n.faltan.length ? n.llamadoVigente : n.llamado)   // decisión 221
-      ? '<p class="confirmado"><strong>✔ Llamado</strong> a las ' + fechaHoraEnf(new Date(n.llamado)) + "</p>" +
+      ? (enAyuda ? "" : '<p class="confirmado"><strong>✔ Llamado</strong> a las ' + fechaHoraEnf(new Date(n.llamado)) + "</p>") +   // decisión 265
         '<p><button type="button" class="secundario" data-llamado="' + esc(p.id) + '" data-deshacer="1">Deshacer</button></p>'
       : (contactoRegistro("general", p.id) && contactoRegistro("general", p.id).estado === "no"
           ? '<p class="sin-contacto"><strong>✖ No pude contactar</strong> al paciente ni al acompañante (' + formatoHora(new Date(contactoRegistro("general", p.id).hora)) + " horas). Vuelva a intentar.</p>" : "") +

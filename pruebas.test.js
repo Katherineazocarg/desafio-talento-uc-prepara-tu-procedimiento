@@ -7,8 +7,10 @@ const cambios = require("./datos/cambios_simulados.json");
 const ej = require("./datos/ejemplos_aceptacion.json");
 
 let fallas = 0;
+let total = 0;
 function prueba(nombre, obtenido, esperado) {
   const ok = JSON.stringify(obtenido) === JSON.stringify(esperado);
+  total++;
   if (!ok) fallas++;
   console.log((ok ? "OK   " : "FALLA") + " " + nombre + (ok ? "" :
     "\n      esperado: " + JSON.stringify(esperado) + "\n      obtenido: " + JSON.stringify(obtenido)));
@@ -49,5 +51,6 @@ prueba("CA7 PAC-066 no aparece (faltan 25 h)", necesitan.includes("PAC-066"), fa
 prueba("R2 siguiente paso de PAC-062 (ya marcó S2)", L.siguientePaso(L.armarPlan(proc("PROC-03"),
   L.fechaDesdeISO("2027-01-14T07:00"), ["S2"])).id, "S1");
 
-console.log(fallas ? "\n" + fallas + " prueba(s) fallaron" : "\nTodas las pruebas pasaron");
+console.log("\nTotal: " + total + " pruebas · Pasaron: " + (total - fallas) + " · Fallaron: " + fallas);
+console.log(fallas ? fallas + " prueba(s) fallaron" : "Todas las pruebas pasaron");
 process.exit(fallas ? 1 : 0);

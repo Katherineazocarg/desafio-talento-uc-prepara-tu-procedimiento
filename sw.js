@@ -1,6 +1,6 @@
 /* sw.js: guarda los archivos en el teléfono para que la guía funcione sin conexión
    después de la primera carga. Si cambias algún archivo, sube el número de versión (aquí y en los "?v=" de los HTML). */
-const VERSION = "guia-v67";
+const VERSION = "guia-v69";
 const ARCHIVOS = [
   "./", "./index.html", "./enfermeria.html", "./paciente.html", "./demo.html", "./estilos.css", "./logica.js", "./app.js", "./manifest.json",
   "./datos/procedimientos.json", "./datos/pacientes_demo.json",

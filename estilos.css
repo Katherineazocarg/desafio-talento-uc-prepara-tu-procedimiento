@@ -612,3 +612,12 @@ main, .tarjeta, .paso, form, details.donde { container-type: inline-size; }
 /* Decisión 261: ficha del paciente dentro de "Ayuda y dudas" */
 .ficha-ayuda > summary { cursor: pointer; font-weight: 600; color: var(--principal); padding: .4rem 0; min-height: 44px; }
 .resumen-ayuda > li:focus { outline: 4px solid var(--principal); outline-offset: 2px; }
+/* Decisión 265: la ficha de "Ayuda y dudas" usa todo el ancho; en computador se reparte en columnas */
+.ficha-ayuda .agenda { display: block; }
+.ficha-ayuda .agenda > li { max-width: none; }
+@media (min-width: 60em) {
+  .vista-enfermera .ficha-ayuda .agenda > li { columns: 3 18rem; column-gap: 2rem; column-rule: 1px solid #e2e7ed; }
+  .vista-enfermera .ficha-ayuda .agenda > li > * { break-inside: avoid; }
+  .vista-enfermera .ficha-ayuda .agenda > li > .titulo { column-span: all; }
+  .vista-enfermera .ficha-ayuda .agenda > li > :is(details, .botones, p:has(> button)):first-of-type { margin-top: 0; }
+}
